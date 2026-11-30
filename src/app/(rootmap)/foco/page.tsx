@@ -24,18 +24,25 @@ import {
   reorderTasks,
   setTaskWait,
   toggleTaskDone,
+  updateTask,
 } from "@/lib/rootmap/queries";
+import { buildObjectiveAssignmentPatch } from "@/lib/rootmap/taskAssignment";
 import {
   filterActiveTasksForFoco,
   isArchived,
   pickFocusForObjective,
 } from "@/lib/rootmap/treeVisibility";
-import type { HorizonStatus, RmTask } from "@/lib/rootmap/types";
+import type {
+  HorizonStatus,
+  RmTask,
+  TreeObjective,
+} from "@/lib/rootmap/types";
 
 type EnrichedTask = RmTask & {
   tag: string;
   color: string;
   origin: string;
+  effectiveObjectiveId: string | null;
 };
 
 function FocoInner() {
@@ -85,7 +92,13 @@ function FocoInner() {
     return activeTasks.map((t) => {
       if (t.solution_id && solMeta.has(t.solution_id)) {
         const meta = solMeta.get(t.solution_id)!;
-        return { ...t, tag: meta.tag, color: meta.color, origin: meta.origin };
+        return {
+          ...t,
+          tag: meta.tag,
+          color: meta.color,
+          origin: meta.origin,
+          effectiveObjectiveId: meta.objectiveId,
+        };
       }
       const ob = t.objective_id ? byId.get(t.objective_id) : null;
       return {
@@ -93,6 +106,7 @@ function FocoInner() {
         tag: ob?.tag ?? "Geral",
         color: ob?.color ?? "#8a8173",
         origin: t.recurrence ? `↻ ${t.recurrence} · avulsa` : "Avulsa",
+        effectiveObjectiveId: ob?.id ?? null,
       };
     });
   }, [activeTasks, solMeta, byId]);
@@ -163,6 +177,16 @@ function FocoInner() {
     if (!window.confirm(`Excluir “${t.title}”?`)) return;
     await deleteTask(t.id);
     removeTaskLocal(t.id);
+  }
+
+  async function onAssignObjective(
+    t: RmTask,
+    nextObjectiveId: string | null
+  ) {
+    const patch = buildObjectiveAssignmentPatch(tree, t, nextObjectiveId);
+    if (!patch) return;
+    const updated = await updateTask(t.id, patch);
+    patchTask(t.id, updated);
   }
 
   async function onDragEnd(event: DragEndEvent) {
@@ -370,10 +394,14 @@ function FocoInner() {
                   task={t}
                   index={i}
                   dimmed={tab === "depois"}
+                  objectives={tree}
                   onToggle={() => void onToggle(t)}
                   onOpen={() => open("task", t.id)}
                   onToggleWait={() => void onToggleWait(t)}
                   onDelete={() => void onDelete(t)}
+                  onAssignObjective={(nextObjectiveId) =>
+                    void onAssignObjective(t, nextObjectiveId)
+                  }
                 />
               ))}
               {queue.length === 0 && (
@@ -393,18 +421,22 @@ function SortableTaskRow({
   task: t,
   index,
   dimmed,
+  objectives,
   onToggle,
   onOpen,
   onToggleWait,
   onDelete,
+  onAssignObjective,
 }: {
   task: EnrichedTask;
   index: number;
   dimmed: boolean;
+  objectives: TreeObjective[];
   onToggle: () => void;
   onOpen: () => void;
   onToggleWait: () => void;
   onDelete: () => void;
+  onAssignObjective: (nextObjectiveId: string | null) => void;
 }) {
   const {
     attributes,
@@ -490,12 +522,39 @@ function SortableTaskRow({
           <CloseIcon />
         </button>
       </div>
-      <span
-        className="rounded-md px-2 py-0.5 text-[11px] font-extrabold text-white"
-        style={{ background: t.color }}
+      <div
+        className="relative inline-flex shrink-0 items-center"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
       >
-        {t.tag}
-      </span>
+        <select
+          aria-label={`Projeto de ${t.title}`}
+          title="Mudar projeto / objetivo"
+          value={t.effectiveObjectiveId ?? ""}
+          onChange={(e) => onAssignObjective(e.target.value || null)}
+          className="cursor-pointer appearance-none rounded-md py-0.5 pl-2 pr-5 text-[11px] font-extrabold text-white outline-none focus:ring-2 focus:ring-[var(--rm-ink)]"
+          style={{ background: t.color }}
+        >
+          <option value="" className="bg-white text-[var(--rm-ink)]">
+            Geral
+          </option>
+          {objectives.map((ob) => (
+            <option
+              key={ob.id}
+              value={ob.id}
+              className="bg-white text-[var(--rm-ink)]"
+            >
+              {ob.tag}
+            </option>
+          ))}
+        </select>
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-1.5 text-[9px] leading-none text-white/90"
+        >
+          ▾
+        </span>
+      </div>
     </div>
   );
 }

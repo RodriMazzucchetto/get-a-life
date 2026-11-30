@@ -14,6 +14,7 @@ import {
   fetchTreeData,
   seedRootmapDemo,
 } from "@/lib/rootmap/queries";
+import { syncTaskInTree } from "@/lib/rootmap/taskAssignment";
 import type {
   RmCompany,
   RmOpportunity,
@@ -64,6 +65,7 @@ export function RootmapTreeProvider({
   const [tree, setTree] = useState<TreeObjective[]>([]);
   const [companies, setCompanies] = useState<RmCompany[]>([]);
   const [tasks, setTasks] = useState<RmTask[]>([]);
+  const tasksRef = useRef<RmTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const hasLoaded = useRef(false);
@@ -83,6 +85,7 @@ export function RootmapTreeProvider({
           ({ tree: data, tasks: allTasks } = await fetchTreeData());
         }
         setTree(data);
+        tasksRef.current = allTasks;
         setTasks(allTasks);
 
         const needCompanies =
@@ -130,9 +133,20 @@ export function RootmapTreeProvider({
   }, []);
 
   const patchTask = useCallback((id: string, patch: Partial<RmTask>) => {
-    setTasks((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, ...patch } : t))
-    );
+    const existing = tasksRef.current.find((t) => t.id === id) ?? null;
+    const merged = existing ? { ...existing, ...patch } : null;
+
+    setTasks((prev) => {
+      const next = prev.map((t) => (t.id === id ? { ...t, ...patch } : t));
+      tasksRef.current = next;
+      return next;
+    });
+
+    if (merged && "solution_id" in patch) {
+      setTree((prev) => syncTaskInTree(prev, merged));
+      return;
+    }
+
     setTree((prev) =>
       mapTree(prev, (o) => ({
         ...o,
@@ -145,7 +159,11 @@ export function RootmapTreeProvider({
   }, []);
 
   const removeTaskLocal = useCallback((id: string) => {
-    setTasks((prev) => prev.filter((t) => t.id !== id));
+    setTasks((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      tasksRef.current = next;
+      return next;
+    });
     setTree((prev) =>
       mapTree(prev, (o) => ({
         ...o,
