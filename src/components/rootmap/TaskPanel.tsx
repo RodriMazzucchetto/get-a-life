@@ -16,6 +16,12 @@ import {
   updateTask,
   updateTaskStatus,
 } from "@/lib/rootmap/queries";
+import {
+  buildObjectiveAssignmentPatch,
+  buildSolutionAssignmentPatch,
+  listAssignableSolutionsForObjective,
+  resolveTaskObjectiveId,
+} from "@/lib/rootmap/taskAssignment";
 import { isArchived } from "@/lib/rootmap/treeVisibility";
 import type {
   HorizonStatus,
@@ -75,6 +81,7 @@ export function TaskPanel({ id }: { id: string }) {
   const [task, setTask] = useState<RmTask | null>(fromTree?.task ?? null);
   const [steps, setSteps] = useState<RmTaskStep[]>([]);
   const [assumption, setAssumption] = useState<RmAssumption | null>(null);
+  const [savingAssignment, setSavingAssignment] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -100,8 +107,22 @@ export function TaskPanel({ id }: { id: string }) {
     };
   }, [id, fromTree?.task?.assumption_id]);
 
-  const objective = fromTree?.objective;
-  const solution = fromTree?.solution;
+  const currentObjectiveId = task ? resolveTaskObjectiveId(tree, task) : null;
+  const objective =
+    (currentObjectiveId
+      ? tree.find((o) => o.id === currentObjectiveId) ?? null
+      : null) ?? fromTree?.objective ?? null;
+  const solution =
+    (task?.solution_id
+      ? objective?.opportunities
+          .flatMap((o) => o.solutions)
+          .find((s) => s.id === task.solution_id) ?? null
+      : null) ?? null;
+
+  const assignableGroups = useMemo(() => {
+    if (!objective || !task) return [];
+    return listAssignableSolutionsForObjective(objective, task.solution_id);
+  }, [objective, task]);
 
   if (error && !task) return <p className="text-red-700">{error}</p>;
   if (!task) return <p className="rm-muted">A carregar…</p>;
@@ -112,6 +133,46 @@ export function TaskPanel({ id }: { id: string }) {
   const currentStatus: HorizonStatus | "feita" = task.completed
     ? "feita"
     : task.status;
+
+  async function assignObjective(nextObjectiveId: string | null) {
+    if (!task || savingAssignment) return;
+    const patch = buildObjectiveAssignmentPatch(tree, task, nextObjectiveId);
+    if (!patch) return;
+    setSavingAssignment(true);
+    setError(null);
+    try {
+      const updated = await updateTask(id, patch);
+      setTask(updated);
+      if (!updated.assumption_id) setAssumption(null);
+      patchTask(id, updated);
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Erro ao atualizar projeto da task"
+      );
+    } finally {
+      setSavingAssignment(false);
+    }
+  }
+
+  async function assignSolution(nextSolutionId: string | null) {
+    if (!task || savingAssignment) return;
+    const patch = buildSolutionAssignmentPatch(tree, task, nextSolutionId);
+    if (!patch) return;
+    setSavingAssignment(true);
+    setError(null);
+    try {
+      const updated = await updateTask(id, patch);
+      setTask(updated);
+      if (!updated.assumption_id) setAssumption(null);
+      patchTask(id, updated);
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Erro ao vincular solução da task"
+      );
+    } finally {
+      setSavingAssignment(false);
+    }
+  }
 
   async function toggleArchive(nextArchived: boolean) {
     try {
@@ -146,12 +207,19 @@ export function TaskPanel({ id }: { id: string }) {
                 <span className="rounded-md bg-[var(--rm-ink)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--rm-paper)]">
                   T
                 </span>
-                {objective && (
+                {objective ? (
                   <span
                     className="rounded-md px-2 py-0.5 text-[11px] font-extrabold text-white"
                     style={{ background: color }}
                   >
                     {objective.tag}
+                  </span>
+                ) : (
+                  <span
+                    className="rounded-md px-2 py-0.5 text-[11px] font-extrabold text-white"
+                    style={{ background: "#8a8173" }}
+                  >
+                    Geral
                   </span>
                 )}
                 {solution && (
@@ -245,6 +313,90 @@ export function TaskPanel({ id }: { id: string }) {
                   <span className="text-[12px] font-bold text-[var(--rm-muted)]">
                     ↻ {task.recurrence}
                   </span>
+                )}
+              </div>
+
+              <div className="space-y-2 rounded-[12px] border border-[var(--rm-line-soft)] bg-[var(--rm-panel)]/55 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted)]">
+                    Projeto / objetivo
+                  </span>
+                  {savingAssignment && (
+                    <span className="text-[11px] font-semibold text-[var(--rm-muted)]">
+                      Salvando…
+                    </span>
+                  )}
+                </div>
+                <div
+                  className="flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="Projeto da task"
+                >
+                  <button
+                    type="button"
+                    disabled={savingAssignment}
+                    aria-pressed={currentObjectiveId === null}
+                    className="rounded-full border px-2.5 py-1 text-[12px] font-bold transition disabled:opacity-60"
+                    style={{
+                      borderColor: "#8a8173",
+                      background:
+                        currentObjectiveId === null ? "#8a8173" : "transparent",
+                      color: currentObjectiveId === null ? "#fff" : "#8a8173",
+                    }}
+                    onClick={() => void assignObjective(null)}
+                  >
+                    Geral
+                  </button>
+                  {tree.map((ob) => {
+                    const active = currentObjectiveId === ob.id;
+                    return (
+                      <button
+                        key={ob.id}
+                        type="button"
+                        disabled={savingAssignment}
+                        title={ob.title}
+                        aria-pressed={active}
+                        className="rounded-full border px-2.5 py-1 text-[12px] font-bold transition disabled:opacity-60"
+                        style={{
+                          borderColor: ob.color,
+                          background: active ? ob.color : "transparent",
+                          color: active ? "#fff" : ob.color,
+                        }}
+                        onClick={() => void assignObjective(ob.id)}
+                      >
+                        {ob.tag}
+                      </button>
+                    );
+                  })}
+                </div>
+                {objective && (
+                  <label className="flex flex-col gap-1 pt-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted)]">
+                      Solução em {objective.tag} (opcional)
+                    </span>
+                    <select
+                      aria-label="Solução vinculada"
+                      disabled={savingAssignment}
+                      value={task.solution_id ?? ""}
+                      onChange={(e) =>
+                        void assignSolution(e.target.value || null)
+                      }
+                      className="w-full rounded-[9px] border border-[var(--rm-line)] bg-[var(--rm-card)] px-2.5 py-1.5 text-[13px] font-semibold outline-none focus:border-[var(--rm-ink)] disabled:opacity-60"
+                    >
+                      <option value="">
+                        Avulsa em {objective.tag} (sem solução)
+                      </option>
+                      {assignableGroups.map(({ opportunity: opp, solutions }) => (
+                        <optgroup key={opp.id} label={opp.title}>
+                          {solutions.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.title}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
                 )}
               </div>
 

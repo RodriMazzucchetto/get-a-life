@@ -683,6 +683,9 @@ export async function updateTask(
     title?: string;
     notes?: string | null;
     hypothesis?: string | null;
+    objective_id?: string | null;
+    solution_id?: string | null;
+    assumption_id?: string | null;
   }
 ) {
   const supabase = sb();
