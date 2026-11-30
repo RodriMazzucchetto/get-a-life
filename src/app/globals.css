@@ -208,6 +208,108 @@ a {
   color: oklch(0.5 0.18 25);
 }
 
+.rm-node-card {
+  position: relative;
+}
+
+.rm-node-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.rm-node-card:hover .rm-node-actions,
+.rm-node-card:focus-within .rm-node-actions {
+  opacity: 1;
+}
+
+.rm-node-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--rm-muted);
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 0;
+}
+
+.rm-node-actions button:hover {
+  color: var(--rm-ink);
+  background: color-mix(in oklab, var(--rm-ink) 8%, transparent);
+}
+
+.rm-node-actions button.ok:hover {
+  color: var(--rm-ok);
+}
+
+.rm-node-actions button.danger:hover {
+  color: oklch(0.5 0.18 25);
+}
+
+.rm-tree-task-row {
+  position: relative;
+}
+
+.rm-tree-task-actions {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms;
+  background: var(--rm-card);
+  padding: 1px 2px;
+  border-radius: 6px;
+  box-shadow: -8px 0 8px var(--rm-card);
+}
+
+.rm-tree-task-row:hover .rm-tree-task-actions,
+.rm-tree-task-row:focus-within .rm-tree-task-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.rm-tree-task-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--rm-muted);
+  cursor: pointer;
+  border-radius: 5px;
+  padding: 0;
+}
+
+.rm-tree-task-actions button:hover {
+  color: var(--rm-ink);
+  background: color-mix(in oklab, var(--rm-ink) 8%, transparent);
+}
+
+.rm-tree-task-actions button.danger:hover {
+  color: oklch(0.5 0.18 25);
+}
+
+@media (hover: none) {
+  .rm-node-actions,
+  .rm-tree-task-actions {
+    opacity: 0.9;
+    pointer-events: auto;
+  }
+}
+
 .rm-muted {
   color: var(--rm-muted);
 }

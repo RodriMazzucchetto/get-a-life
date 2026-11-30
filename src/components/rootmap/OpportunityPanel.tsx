@@ -7,12 +7,18 @@ import { useRootmapModal } from "@/hooks/useRootmapModal";
 import {
   addDiary,
   addEvidence,
+  archiveOpportunity,
   createSolution,
+  deleteOpportunity,
   fetchOpportunityExtras,
   setOpportunityFocus,
   updateOpportunity,
   updateOpportunityStatus,
 } from "@/lib/rootmap/queries";
+import {
+  isArchived,
+  splitOpportunitySolutions,
+} from "@/lib/rootmap/treeVisibility";
 import type {
   OpportunityStatus,
   RmDiaryEntry,
@@ -29,8 +35,9 @@ const STATUSES: OpportunityStatus[] = [
 ];
 
 export function OpportunityPanel({ id }: { id: string }) {
-  const { tree, reload, patchOpportunity } = useRootmapTree();
-  const { open } = useRootmapModal();
+  const { tree, reload, patchOpportunity, removeOpportunityLocal } =
+    useRootmapTree();
+  const { open, back } = useRootmapModal();
 
   const fromTree = useMemo(() => {
     for (const ob of tree) {
@@ -114,10 +121,40 @@ export function OpportunityPanel({ id }: { id: string }) {
   }
 
   const color = objective.color;
+  const archived = isArchived(opportunity);
+  const {
+    active: activeSolutions,
+    done: doneSolutions,
+    archivedCount: archivedSolutionsCount,
+  } = splitOpportunitySolutions(solutions);
 
   return (
     <div className="flex flex-col gap-4">
       {error && <p className="text-[14px] text-red-700">{error}</p>}
+      {archived && (
+        <div className="flex items-center justify-between gap-3 rounded-[12px] border-2 border-[var(--rm-ink)] bg-[var(--rm-card)] px-4 py-2.5 text-[13px] font-semibold">
+          <span>
+            Problema arquivado — oculto na visualização padrão de Árvores.
+          </span>
+          <button
+            type="button"
+            className="rm-pill text-[12px]"
+            onClick={async () => {
+              try {
+                const patch = await archiveOpportunity(id, false);
+                setOpportunity((o) => (o ? { ...o, ...patch } : o));
+                patchOpportunity(id, patch);
+              } catch (e) {
+                setError(
+                  e instanceof Error ? e.message : "Erro ao restaurar"
+                );
+              }
+            }}
+          >
+            Restaurar
+          </button>
+        </div>
+      )}
       <div
         className="rounded-[22px] p-6"
         style={{ background: objective.soft_color }}
@@ -243,7 +280,7 @@ export function OpportunityPanel({ id }: { id: string }) {
                 </div>
               </div>
               <div className="space-y-2">
-                {solutions.map((s, i) => (
+                {activeSolutions.map((s, i) => (
                   <button
                     key={s.id}
                     type="button"
@@ -260,6 +297,35 @@ export function OpportunityPanel({ id }: { id: string }) {
                     </span>
                   </button>
                 ))}
+                {doneSolutions.length > 0 && (
+                  <div className="space-y-1.5 pt-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-ok)]">
+                      Concluídas ({doneSolutions.length})
+                    </div>
+                    {doneSolutions.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => open("sol", s.id)}
+                        className="flex w-full items-center gap-2 rounded-[10px] border border-dashed border-[var(--rm-line)] px-3 py-2 text-left hover:bg-[var(--rm-panel)]"
+                      >
+                        <span className="flex-1 font-semibold text-[var(--rm-muted)]">
+                          {s.title}
+                        </span>
+                        <span className="rounded-full bg-[var(--rm-ok)] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                          Concluída
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {archivedSolutionsCount > 0 && (
+                  <p className="text-[12px] text-[var(--rm-muted-2)]">
+                    + {archivedSolutionsCount} arquivada
+                    {archivedSolutionsCount === 1 ? "" : "s"} (ver em Árvores →
+                    Arquivados)
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -310,9 +376,14 @@ export function OpportunityPanel({ id }: { id: string }) {
               </span>
             </span>
             <span>
-              {solutions.length} soluções
+              {activeSolutions.length} soluções
               <br />
-              <span className="text-[var(--rm-muted-2)]">ativas na árvore</span>
+              <span className="text-[var(--rm-muted-2)]">
+                ativas na árvore
+                {doneSolutions.length > 0
+                  ? ` · ${doneSolutions.length} concluída${doneSolutions.length === 1 ? "" : "s"}`
+                  : ""}
+              </span>
             </span>
             {saving && (
               <span className="ml-auto self-center normal-case tracking-normal text-[var(--rm-muted)]">
@@ -321,6 +392,47 @@ export function OpportunityPanel({ id }: { id: string }) {
             )}
           </div>
         </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="rm-btn rm-btn-ghost"
+          onClick={async () => {
+            try {
+              const patch = await archiveOpportunity(id, !archived);
+              setOpportunity((o) => (o ? { ...o, ...patch } : o));
+              patchOpportunity(id, patch);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "Erro ao arquivar");
+            }
+          }}
+        >
+          {archived ? "Restaurar" : "Arquivar"}
+        </button>
+        <button
+          type="button"
+          className="rm-btn rm-btn-ghost"
+          onClick={async () => {
+            if (
+              !window.confirm(
+                `Excluir o problema “${opportunity.title}” permanentemente? Suas soluções também serão removidas.`
+              )
+            ) {
+              return;
+            }
+            try {
+              await deleteOpportunity(id);
+              removeOpportunityLocal(id);
+              await reload();
+              back();
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "Erro ao excluir");
+            }
+          }}
+        >
+          Excluir
+        </button>
       </div>
 
       <section className="space-y-3 px-1">

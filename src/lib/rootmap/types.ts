@@ -42,6 +42,7 @@ export type RmOpportunity = {
   success_signal: string | null;
   status: OpportunityStatus;
   is_focus: boolean;
+  archived_at?: string | null;
   pos: number;
   created_at: string;
   updated_at: string;
@@ -57,6 +58,7 @@ export type RmSolution = {
   is_focus: boolean;
   focused_at: string | null;
   validated_at: string | null;
+  archived_at?: string | null;
   pos: number;
   created_at: string;
   updated_at: string;
@@ -91,6 +93,7 @@ export type RmTask = {
   due_date: string | null;
   completed: boolean;
   completed_at: string | null;
+  archived_at?: string | null;
   pos: number;
   created_at: string;
   updated_at: string;

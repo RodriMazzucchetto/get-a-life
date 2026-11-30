@@ -25,6 +25,11 @@ import {
   setTaskWait,
   toggleTaskDone,
 } from "@/lib/rootmap/queries";
+import {
+  filterActiveTasksForFoco,
+  isArchived,
+  pickFocusForObjective,
+} from "@/lib/rootmap/treeVisibility";
 import type { HorizonStatus, RmTask } from "@/lib/rootmap/types";
 
 type EnrichedTask = RmTask & {
@@ -71,8 +76,13 @@ function FocoInner() {
     return m;
   }, [tree]);
 
+  const activeTasks = useMemo(
+    () => filterActiveTasksForFoco(tree, tasks),
+    [tree, tasks]
+  );
+
   const enriched = useMemo(() => {
-    return tasks.map((t) => {
+    return activeTasks.map((t) => {
       if (t.solution_id && solMeta.has(t.solution_id)) {
         const meta = solMeta.get(t.solution_id)!;
         return { ...t, tag: meta.tag, color: meta.color, origin: meta.origin };
@@ -85,13 +95,13 @@ function FocoInner() {
         origin: t.recurrence ? `↻ ${t.recurrence} · avulsa` : "Avulsa",
       };
     });
-  }, [tasks, solMeta, byId]);
+  }, [activeTasks, solMeta, byId]);
 
   const focusCards = tree.map((ob) => {
-    const fo = ob.opportunities.find((o) => o.is_focus) ?? ob.opportunities[0];
-    const fs = fo?.solutions.find((s) => s.is_focus) ?? fo?.solutions[0];
-    const done = fs?.tasks.filter((t) => t.completed).length ?? 0;
-    const total = fs?.tasks.length ?? 0;
+    const { opportunity: fo, solution: fs } = pickFocusForObjective(ob);
+    const activeSolTasks = fs?.tasks.filter((t) => !isArchived(t)) ?? [];
+    const done = activeSolTasks.filter((t) => t.completed).length;
+    const total = activeSolTasks.length;
     return { ob, fo, fs, done, total };
   });
 
