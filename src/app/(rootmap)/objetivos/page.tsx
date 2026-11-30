@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ObjectiveEditorModal } from "@/components/rootmap/ObjectiveEditorModal";
 import { useRootmapTree } from "@/contexts/RootmapTreeContext";
+import { pickFocusForObjective } from "@/lib/rootmap/treeVisibility";
 import type { TreeObjective } from "@/lib/rootmap/types";
 
 export default function ObjetivosPage() {
@@ -44,8 +45,7 @@ export default function ObjetivosPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         {tree.map((ob, i) => {
-          const fo = ob.opportunities.find((o) => o.is_focus);
-          const fs = fo?.solutions.find((s) => s.is_focus);
+          const { opportunity: fo, solution: fs } = pickFocusForObjective(ob);
           return (
             <article
               key={ob.id}

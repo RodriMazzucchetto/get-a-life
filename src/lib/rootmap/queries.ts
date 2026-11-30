@@ -596,9 +596,56 @@ export async function setOpportunityFocus(
 export async function updateSolutionStatus(id: string, status: SolutionStatus) {
   const supabase = sb();
   const patch: Partial<RmSolution> = { status };
-  if (status === "validada") patch.validated_at = new Date().toISOString();
+  if (status === "validada") {
+    patch.validated_at = new Date().toISOString();
+    patch.is_focus = false;
+  } else if (status === "descartada") {
+    patch.is_focus = false;
+  } else {
+    patch.validated_at = null;
+  }
   const { error } = await supabase.from("rm_solutions").update(patch).eq("id", id);
   if (error) throw error;
+  return patch;
+}
+
+export async function archiveOpportunity(id: string, archived: boolean) {
+  const supabase = sb();
+  const patch: Partial<RmOpportunity> = archived
+    ? { archived_at: new Date().toISOString(), is_focus: false }
+    : { archived_at: null };
+  const { error } = await supabase
+    .from("rm_opportunities")
+    .update(patch)
+    .eq("id", id);
+  if (error) throw error;
+  return patch;
+}
+
+export async function archiveSolution(id: string, archived: boolean) {
+  const supabase = sb();
+  const patch: Partial<RmSolution> = archived
+    ? { archived_at: new Date().toISOString(), is_focus: false }
+    : { archived_at: null };
+  const { error } = await supabase
+    .from("rm_solutions")
+    .update(patch)
+    .eq("id", id);
+  if (error) throw error;
+  return patch;
+}
+
+export async function archiveTask(id: string, archived: boolean) {
+  const supabase = sb();
+  const patch: Partial<RmTask> = {
+    archived_at: archived ? new Date().toISOString() : null,
+  };
+  const { error } = await supabase
+    .from("rm_tasks")
+    .update(patch)
+    .eq("id", id);
+  if (error) throw error;
+  return patch;
 }
 
 export async function setSolutionFocus(

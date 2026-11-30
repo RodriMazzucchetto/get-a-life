@@ -5,6 +5,7 @@ import { InlineEditable } from "@/components/rootmap/InlineEditable";
 import { useRootmapTree } from "@/contexts/RootmapTreeContext";
 import { useRootmapModal } from "@/hooks/useRootmapModal";
 import {
+  archiveSolution,
   createAssumption,
   createTask,
   fetchSolutionAssumptions,
@@ -13,6 +14,7 @@ import {
   updateSolution,
   updateSolutionStatus,
 } from "@/lib/rootmap/queries";
+import { isArchived, isSolutionDone } from "@/lib/rootmap/treeVisibility";
 import type {
   RmAssumption,
   RmSolution,
@@ -101,6 +103,8 @@ export function SolutionPanel({ id }: { id: string }) {
   }
 
   const color = objective.color;
+  const archived = isArchived(solution);
+  const solDone = isSolutionDone(solution);
   const validated = assumptions.filter((a) => a.status === "validada").length;
   const bar = assumptions.map((a) => {
     if (a.status === "validada") return "oklch(0.5 0.13 150)";
@@ -108,11 +112,47 @@ export function SolutionPanel({ id }: { id: string }) {
     if (a.status === "em_teste") return "oklch(0.78 0.12 85)";
     return "#e2dbcf";
   });
-  const done = tasks.filter((t) => t.completed).length;
+  const activeTasks = tasks.filter((t) => !isArchived(t));
+  const archivedTasksCount = tasks.length - activeTasks.length;
+  const done = activeTasks.filter((t) => t.completed).length;
+
+  async function applyStatus(st: SolutionStatus) {
+    try {
+      const patch = await updateSolutionStatus(id, st);
+      setSolution((s) => (s ? { ...s, ...patch } : s));
+      patchSolution(id, patch);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao atualizar status");
+    }
+  }
+
+  async function toggleArchive(nextArchived: boolean) {
+    try {
+      const patch = await archiveSolution(id, nextArchived);
+      setSolution((s) => (s ? { ...s, ...patch } : s));
+      patchSolution(id, patch);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao arquivar solução");
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4">
       {error && <p className="text-[14px] text-red-700">{error}</p>}
+      {archived && (
+        <div className="flex items-center justify-between gap-3 rounded-[12px] border-2 border-[var(--rm-ink)] bg-[var(--rm-card)] px-4 py-2.5 text-[13px] font-semibold">
+          <span>
+            Solução arquivada — oculta na visualização padrão de Árvores.
+          </span>
+          <button
+            type="button"
+            className="rm-pill text-[12px]"
+            onClick={() => void toggleArchive(false)}
+          >
+            Restaurar
+          </button>
+        </div>
+      )}
       <div
         className="rounded-[22px] p-6"
         style={{ background: objective.soft_color }}
@@ -174,11 +214,7 @@ export function SolutionPanel({ id }: { id: string }) {
                       ? { background: color, color: "#fff" }
                       : { color }
                   }
-                  onClick={async () => {
-                    await updateSolutionStatus(id, st);
-                    setSolution((s) => (s ? { ...s, status: st } : s));
-                    patchSolution(id, { status: st });
-                  }}
+                  onClick={() => void applyStatus(st)}
                 >
                   {st}
                 </button>
@@ -264,7 +300,7 @@ export function SolutionPanel({ id }: { id: string }) {
               <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted-2)]">
                 Tasks
               </div>
-              {tasks.map((t) => (
+              {activeTasks.map((t) => (
                 <div
                   key={t.id}
                   className="flex items-center gap-2.5 text-[14px]"
@@ -302,6 +338,12 @@ export function SolutionPanel({ id }: { id: string }) {
                   </button>
                 </div>
               ))}
+              {archivedTasksCount > 0 && (
+                <p className="pl-6 text-[12px] text-[var(--rm-muted-2)]">
+                  + {archivedTasksCount} arquivada
+                  {archivedTasksCount === 1 ? "" : "s"}
+                </p>
+              )}
               <button
                 type="button"
                 className="pl-6 text-[13px] font-bold text-[var(--rm-muted-2)]"
@@ -351,7 +393,7 @@ export function SolutionPanel({ id }: { id: string }) {
               </span>
             </span>
             <span>
-              {done} de {tasks.length} tasks feitas
+              {done} de {activeTasks.length} tasks feitas
               <br />
               <span className="text-[var(--rm-muted-2)]">nesta solução</span>
             </span>
@@ -360,27 +402,38 @@ export function SolutionPanel({ id }: { id: string }) {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="rm-btn"
-          onClick={async () => {
-            await updateSolutionStatus(id, "validada");
-            setSolution((s) => (s ? { ...s, status: "validada" } : s));
-            patchSolution(id, { status: "validada" });
-          }}
-        >
-          Marcar como validada
-        </button>
+        {solDone ? (
+          <button
+            type="button"
+            className="rm-btn"
+            onClick={() => void applyStatus("agora")}
+          >
+            Reabrir solução
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="rm-btn"
+            onClick={() => void applyStatus("validada")}
+          >
+            Marcar como validada
+          </button>
+        )}
+        {solution.status !== "descartada" && (
+          <button
+            type="button"
+            className="rm-btn rm-btn-ghost"
+            onClick={() => void applyStatus("descartada")}
+          >
+            Descartar
+          </button>
+        )}
         <button
           type="button"
           className="rm-btn rm-btn-ghost"
-          onClick={async () => {
-            await updateSolutionStatus(id, "descartada");
-            setSolution((s) => (s ? { ...s, status: "descartada" } : s));
-            patchSolution(id, { status: "descartada" });
-          }}
+          onClick={() => void toggleArchive(!archived)}
         >
-          Descartar
+          {archived ? "Restaurar" : "Arquivar"}
         </button>
       </div>
     </div>

@@ -7,6 +7,7 @@ import { useRootmapModal } from "@/hooks/useRootmapModal";
 import {
   addTaskStep,
   applyTestResult,
+  archiveTask,
   deleteTask,
   fetchTaskExtras,
   setTaskWait,
@@ -15,6 +16,7 @@ import {
   updateTask,
   updateTaskStatus,
 } from "@/lib/rootmap/queries";
+import { isArchived } from "@/lib/rootmap/treeVisibility";
 import type {
   HorizonStatus,
   RmAssumption,
@@ -106,13 +108,36 @@ export function TaskPanel({ id }: { id: string }) {
 
   const color = objective?.color ?? "var(--rm-ink)";
   const soft = objective?.soft_color ?? "var(--rm-panel)";
+  const archived = isArchived(task);
   const currentStatus: HorizonStatus | "feita" = task.completed
     ? "feita"
     : task.status;
 
+  async function toggleArchive(nextArchived: boolean) {
+    try {
+      const patch = await archiveTask(id, nextArchived);
+      setTask((t) => (t ? { ...t, ...patch } : t));
+      patchTask(id, patch);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao arquivar task");
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {error && <p className="text-[14px] text-red-700">{error}</p>}
+      {archived && (
+        <div className="flex items-center justify-between gap-3 rounded-[12px] border-2 border-[var(--rm-ink)] bg-[var(--rm-card)] px-4 py-2.5 text-[13px] font-semibold">
+          <span>Task arquivada — oculta na visualização padrão.</span>
+          <button
+            type="button"
+            className="rm-pill text-[12px]"
+            onClick={() => void toggleArchive(false)}
+          >
+            Restaurar
+          </button>
+        </div>
+      )}
       <div className="rounded-[22px] p-6" style={{ background: soft }}>
         <div className="rm-card flex flex-col">
           <div className="flex gap-5 p-5 pb-2">
@@ -463,6 +488,13 @@ export function TaskPanel({ id }: { id: string }) {
           }}
         >
           {task.wait_reason ? "Retirar da espera" : "Colocar em espera"}
+        </button>
+        <button
+          type="button"
+          className="rm-btn rm-btn-ghost"
+          onClick={() => void toggleArchive(!archived)}
+        >
+          {archived ? "Restaurar" : "Arquivar"}
         </button>
         <button
           type="button"

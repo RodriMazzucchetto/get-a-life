@@ -9,6 +9,7 @@ import {
   deleteOpportunity,
   updateObjective,
 } from "@/lib/rootmap/queries";
+import { isArchived } from "@/lib/rootmap/treeVisibility";
 import type { RmCompany, TreeObjective } from "@/lib/rootmap/types";
 
 type DraftOpp = { key: string; id?: string; title: string; existing?: boolean };
@@ -52,7 +53,10 @@ export function ObjectiveEditorModal({
   // Campos editáveis só reiniciam quando muda o id do objetivo / modo.
   const objectiveId = objective?.id ?? null;
   const opportunitySig = objective
-    ? objective.opportunities.map((o) => o.id).join(",")
+    ? objective.opportunities
+        .filter((o) => !isArchived(o))
+        .map((o) => o.id)
+        .join(",")
     : "";
 
   useEffect(() => {
@@ -78,12 +82,14 @@ export function ObjectiveEditorModal({
   useEffect(() => {
     if (mode !== "edit" || !objective) return;
     setOpps(
-      objective.opportunities.map((o) => ({
-        key: o.id,
-        id: o.id,
-        title: o.title,
-        existing: true,
-      }))
+      objective.opportunities
+        .filter((o) => !isArchived(o))
+        .map((o) => ({
+          key: o.id,
+          id: o.id,
+          title: o.title,
+          existing: true,
+        }))
     );
   }, [mode, objectiveId, opportunitySig, objective]);
 

@@ -6,14 +6,28 @@ import { useRootmapTree } from "@/contexts/RootmapTreeContext";
 import { useRootmapModal } from "@/hooks/useRootmapModal";
 import { ObjectiveEditorModal } from "@/components/rootmap/ObjectiveEditorModal";
 import {
+  archiveOpportunity,
+  archiveSolution,
+  archiveTask,
   createOpportunity,
   createSolution,
   createTask,
+  deleteOpportunity,
+  deleteTask,
   toggleTaskDone,
+  updateSolutionStatus,
 } from "@/lib/rootmap/queries";
+import {
+  collectArchivedItems,
+  countDoneSolutions,
+  filterTreeForArvores,
+  isSolutionDone,
+  type ArchivedTreeItem,
+  type VisibleOpportunity,
+} from "@/lib/rootmap/treeVisibility";
 import type {
+  RmTask,
   TreeObjective,
-  TreeOpportunity,
   TreeSolution,
 } from "@/lib/rootmap/types";
 
@@ -38,7 +52,7 @@ function statusPill(st: string) {
   }
   if (st === "validada") {
     return {
-      label: "Validada",
+      label: "Concluída",
       bg: "oklch(0.5 0.13 150)",
       fg: "#fff",
       bd: "oklch(0.5 0.13 150)",
@@ -72,11 +86,25 @@ function lineEnds(i: number, n: number) {
 }
 
 function ArvoresInner() {
-  const { tree, companies, loading, error, reload } = useRootmapTree();
+  const {
+    tree,
+    companies,
+    loading,
+    error,
+    reload,
+    patchOpportunity,
+    patchSolution,
+    patchTask,
+    removeOpportunityLocal,
+    removeTaskLocal,
+  } = useRootmapTree();
   const { open } = useRootmapModal();
   const params = useSearchParams();
   const filterParam = params.get("obj");
   const [filter, setFilter] = useState<string>(filterParam ?? "all");
+  const [showDoneSolutions, setShowDoneSolutions] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [editor, setEditor] = useState<
     null | { mode: "create" } | { mode: "edit"; objectiveId: string }
@@ -89,9 +117,24 @@ function ArvoresInner() {
       ? (tree.find((o) => o.id === editor.objectiveId) ?? null)
       : null;
 
-  const visible = useMemo(
+  const scopedObjectives = useMemo(
     () => (filter === "all" ? tree : tree.filter((o) => o.id === filter)),
     [tree, filter]
+  );
+
+  const visible = useMemo(
+    () => filterTreeForArvores(scopedObjectives, { showDoneSolutions }),
+    [scopedObjectives, showDoneSolutions]
+  );
+
+  const doneSolutionsCount = useMemo(
+    () => countDoneSolutions(scopedObjectives),
+    [scopedObjectives]
+  );
+
+  const archivedItems = useMemo(
+    () => collectArchivedItems(scopedObjectives),
+    [scopedObjectives]
   );
 
   function isCollapsed(key: string, fallback = false) {
@@ -99,6 +142,123 @@ function ArvoresInner() {
   }
   function flip(key: string, cur: boolean) {
     setCollapsed((s) => ({ ...s, [key]: !cur }));
+  }
+
+  async function handleArchiveOpportunity(opp: VisibleOpportunity) {
+    setActionError(null);
+    try {
+      const patch = await archiveOpportunity(opp.id, true);
+      patchOpportunity(opp.id, patch);
+    } catch (e) {
+      setActionError(
+        e instanceof Error ? e.message : "Erro ao arquivar problema"
+      );
+    }
+  }
+
+  async function handleDeleteOpportunity(opp: VisibleOpportunity) {
+    if (
+      !window.confirm(
+        `Excluir o problema “${opp.title}” permanentemente? Suas soluções também serão removidas.`
+      )
+    ) {
+      return;
+    }
+    setActionError(null);
+    try {
+      await deleteOpportunity(opp.id);
+      removeOpportunityLocal(opp.id);
+      await reload();
+    } catch (e) {
+      setActionError(
+        e instanceof Error ? e.message : "Erro ao excluir problema"
+      );
+    }
+  }
+
+  async function handleToggleSolutionDone(sol: TreeSolution) {
+    setActionError(null);
+    const nextStatus = isSolutionDone(sol) ? "agora" : "validada";
+    try {
+      const patch = await updateSolutionStatus(sol.id, nextStatus);
+      patchSolution(sol.id, patch);
+    } catch (e) {
+      setActionError(
+        e instanceof Error ? e.message : "Erro ao atualizar solução"
+      );
+    }
+  }
+
+  async function handleArchiveSolution(sol: TreeSolution) {
+    setActionError(null);
+    try {
+      const patch = await archiveSolution(sol.id, true);
+      patchSolution(sol.id, patch);
+    } catch (e) {
+      setActionError(
+        e instanceof Error ? e.message : "Erro ao arquivar solução"
+      );
+    }
+  }
+
+  async function handleArchiveTask(task: RmTask) {
+    setActionError(null);
+    try {
+      const patch = await archiveTask(task.id, true);
+      patchTask(task.id, patch);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Erro ao arquivar task");
+    }
+  }
+
+  async function handleDeleteTask(task: RmTask) {
+    if (!window.confirm(`Excluir “${task.title}” permanentemente?`)) return;
+    setActionError(null);
+    try {
+      await deleteTask(task.id);
+      removeTaskLocal(task.id);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Erro ao excluir task");
+    }
+  }
+
+  async function handleRestoreArchived(item: ArchivedTreeItem) {
+    setActionError(null);
+    try {
+      if (item.kind === "opp") {
+        const patch = await archiveOpportunity(item.id, false);
+        patchOpportunity(item.id, patch);
+      } else if (item.kind === "sol") {
+        const patch = await archiveSolution(item.id, false);
+        patchSolution(item.id, patch);
+      } else {
+        const patch = await archiveTask(item.id, false);
+        patchTask(item.id, patch);
+      }
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Erro ao restaurar");
+    }
+  }
+
+  async function handleDeleteArchived(item: ArchivedTreeItem) {
+    if (item.kind === "sol") return;
+    const label = item.kind === "opp" ? "o problema" : "a task";
+    if (!window.confirm(`Excluir ${label} “${item.title}” permanentemente?`)) {
+      return;
+    }
+    setActionError(null);
+    try {
+      if (item.kind === "opp") {
+        await deleteOpportunity(item.id);
+        removeOpportunityLocal(item.id);
+        await reload();
+      } else {
+        await deleteTask(item.id);
+        removeTaskLocal(item.id);
+      }
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Erro ao excluir");
+    }
   }
 
   if (loading) return <p className="rm-muted">A carregar Árvores…</p>;
@@ -135,6 +295,24 @@ function ArvoresInner() {
           <button
             type="button"
             className="rm-pill"
+            data-active={showDoneSolutions}
+            onClick={() => setShowDoneSolutions((v) => !v)}
+          >
+            Mostrar concluídas
+            {doneSolutionsCount > 0 ? ` · ${doneSolutionsCount}` : ""}
+          </button>
+          <button
+            type="button"
+            className="rm-pill"
+            data-active={showArchived}
+            onClick={() => setShowArchived((v) => !v)}
+          >
+            Arquivados
+            {archivedItems.length > 0 ? ` · ${archivedItems.length}` : ""}
+          </button>
+          <button
+            type="button"
+            className="rm-pill"
             onClick={() => setCollapsed({})}
           >
             Expandir tudo
@@ -144,14 +322,14 @@ function ArvoresInner() {
             className="rm-pill"
             onClick={() => {
               const keys: string[] = [];
-              for (const ob of tree) {
+              for (const ob of visible) {
                 keys.push(`o:${ob.id}`);
-                ob.opportunities.forEach((opp, i) => {
-                  keys.push(`p:${ob.id}-${i}`);
-                  opp.solutions.forEach((_, j) =>
-                    keys.push(`s:${ob.id}-${i}-${j}`)
-                  );
-                });
+                for (const opp of ob.opportunities) {
+                  keys.push(`p:${opp.id}`);
+                  for (const sol of opp.solutions) {
+                    keys.push(`s:${sol.id}`);
+                  }
+                }
               }
               setCollapsed(Object.fromEntries(keys.map((k) => [k, true])));
             }}
@@ -180,12 +358,114 @@ function ArvoresInner() {
         </span>
       </p>
 
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-[12px] border-2 border-[oklch(0.5_0.18_25)] bg-[var(--rm-card)] px-4 py-2.5 text-[14px] text-[oklch(0.45_0.18_25)]"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            className="text-[12px] font-bold uppercase"
+            onClick={() => setActionError(null)}
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+
+      {showArchived && (
+        <section
+          aria-label="Itens arquivados"
+          className="rm-card flex flex-col gap-3 p-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="rm-display text-[20px] font-bold">Arquivados</h2>
+              <span className="text-[13px] font-semibold text-[var(--rm-muted)]">
+                {archivedItems.length} ite{archivedItems.length === 1 ? "m" : "ns"}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="text-[13px] font-bold text-[var(--rm-muted)] hover:underline"
+              onClick={() => setShowArchived(false)}
+            >
+              Ocultar
+            </button>
+          </div>
+          {archivedItems.length === 0 ? (
+            <p className="text-[14px] text-[var(--rm-muted)]">
+              Nenhum problema, solução ou task arquivado neste filtro.
+            </p>
+          ) : (
+            <div className="flex flex-col divide-y divide-[var(--rm-line-soft)]">
+              {archivedItems.map((item) => (
+                <div
+                  key={`${item.kind}:${item.id}`}
+                  className="flex flex-wrap items-center gap-3 py-2.5"
+                >
+                  <span className="rounded-md bg-[var(--rm-ink)] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--rm-paper)]">
+                    {item.kind === "opp"
+                      ? "Problema"
+                      : item.kind === "sol"
+                        ? "Solução"
+                        : "Task"}
+                  </span>
+                  <span
+                    className="rounded-md px-2 py-0.5 text-[10px] font-extrabold text-white"
+                    style={{ background: item.objectiveColor }}
+                  >
+                    {item.objectiveTag}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => open(item.kind, item.id)}
+                      className="text-left text-[14px] font-semibold hover:underline"
+                    >
+                      {item.title}
+                    </button>
+                    <div className="text-[12px] text-[var(--rm-muted)]">
+                      {item.breadcrumb}
+                      {item.meta ? ` · ${item.meta}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="rm-pill text-[12px]"
+                      onClick={() => void handleRestoreArchived(item)}
+                    >
+                      Restaurar
+                    </button>
+                    {item.kind !== "sol" && (
+                      <button
+                        type="button"
+                        className="text-[12px] font-bold text-[var(--rm-muted)] hover:text-[oklch(0.5_0.18_25)]"
+                        onClick={() => void handleDeleteArchived(item)}
+                      >
+                        Excluir
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="flex flex-col gap-[30px] overflow-x-auto pb-4">
         {visible.map((ob, oi) => {
           const ok = `o:${ob.id}`;
           const oc = isCollapsed(ok, false);
           const nSol = ob.opportunities.reduce(
             (a, o) => a + o.solutions.length,
+            0
+          );
+          const nHiddenDone = ob.opportunities.reduce(
+            (a, o) => a + o.hiddenDoneSolutionsCount,
             0
           );
           const nTask = ob.opportunities.reduce(
@@ -240,6 +520,9 @@ function ArvoresInner() {
                     {ob.opportunities.length} problema
                     {ob.opportunities.length === 1 ? "" : "s"} · {nSol} solução
                     {nSol === 1 ? "" : "ões"} · {nTask} tasks
+                    {nHiddenDone > 0
+                      ? ` · ${nHiddenDone} concluída${nHiddenDone === 1 ? "" : "s"}`
+                      : ""}
                   </div>
                 )}
               </button>
@@ -261,6 +544,13 @@ function ArvoresInner() {
                         isCollapsed={isCollapsed}
                         open={open}
                         reload={reload}
+                        onShowDoneSolutions={() => setShowDoneSolutions(true)}
+                        onArchiveOpportunity={handleArchiveOpportunity}
+                        onDeleteOpportunity={handleDeleteOpportunity}
+                        onToggleSolutionDone={handleToggleSolutionDone}
+                        onArchiveSolution={handleArchiveSolution}
+                        onArchiveTask={handleArchiveTask}
+                        onDeleteTask={handleDeleteTask}
                       />
                     ))}
                     <button
@@ -314,19 +604,33 @@ function OpportunityBranch({
   isCollapsed,
   open,
   reload,
+  onShowDoneSolutions,
+  onArchiveOpportunity,
+  onDeleteOpportunity,
+  onToggleSolutionDone,
+  onArchiveSolution,
+  onArchiveTask,
+  onDeleteTask,
 }: {
   obColor: string;
   obSoft: string;
   objectiveId: string;
-  opp: TreeOpportunity;
+  opp: VisibleOpportunity;
   index: number;
   total: number;
   flip: (key: string, cur: boolean) => void;
   isCollapsed: (key: string, fallback?: boolean) => boolean;
   open: (kind: "opp" | "sol" | "task", id: string) => void;
   reload: () => Promise<void>;
+  onShowDoneSolutions: () => void;
+  onArchiveOpportunity: (opp: VisibleOpportunity) => Promise<void>;
+  onDeleteOpportunity: (opp: VisibleOpportunity) => Promise<void>;
+  onToggleSolutionDone: (sol: TreeSolution) => Promise<void>;
+  onArchiveSolution: (sol: TreeSolution) => Promise<void>;
+  onArchiveTask: (task: RmTask) => Promise<void>;
+  onDeleteTask: (task: RmTask) => Promise<void>;
 }) {
-  const pk = `p:${objectiveId}-${index}`;
+  const pk = `p:${opp.id}`;
   const pc = isCollapsed(pk, opp.status === "depois");
   const ends = lineEnds(index, total);
   const pill = statusPill(opp.status);
@@ -343,33 +647,34 @@ function OpportunityBranch({
       />
       <div className="absolute left-0 top-8 h-0.5 w-[26px] bg-[var(--rm-ink)]" />
 
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => open("opp", opp.id)}
-        className="flex w-[270px] shrink-0 flex-col gap-1.5 rounded-[12px] border-2 border-[var(--rm-ink)] bg-[var(--rm-card)] px-3.5 py-2.5 text-left"
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            open("opp", opp.id);
+          }
+        }}
+        className="rm-node-card flex w-[270px] shrink-0 cursor-pointer flex-col gap-1.5 rounded-[12px] border-2 border-[var(--rm-ink)] bg-[var(--rm-card)] px-3.5 py-2.5 text-left"
         style={{
           boxShadow: opp.is_focus ? `4px 4px 0 ${obColor}` : undefined,
         }}
       >
         <div className="flex items-center gap-1.5">
-          <span
-            role="button"
-            tabIndex={0}
+          <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               flip(pk, pc);
             }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                e.stopPropagation();
-                flip(pk, pc);
-              }
-            }}
+            aria-label={pc ? "Expandir problema" : "Recolher problema"}
             className="flex h-[22px] w-[22px] items-center justify-center rounded-md border-[1.5px] border-[var(--rm-ink)] text-[11px]"
           >
             {pc ? "▸" : "▾"}
-          </span>
+          </button>
           <span
             className="text-[12px] font-extrabold"
             style={{ color: obColor }}
@@ -398,14 +703,42 @@ function OpportunityBranch({
         <div className="text-[14px] font-semibold leading-snug text-pretty">
           {opp.title}
         </div>
-        {pc && (
+        <div className="flex items-center justify-between gap-2 pt-0.5">
           <div className="text-[12px] font-semibold text-[var(--rm-muted)]">
-            {opp.solutions.length
-              ? `${opp.solutions.length} solução${opp.solutions.length === 1 ? "" : "ões"} oculta${opp.solutions.length === 1 ? "" : "s"}`
-              : "nenhuma solução ainda"}
+            {pc
+              ? opp.solutions.length
+                ? `${opp.solutions.length} solução${opp.solutions.length === 1 ? "" : "ões"} oculta${opp.solutions.length === 1 ? "" : "s"}`
+                : opp.hiddenDoneSolutionsCount > 0
+                  ? `${opp.hiddenDoneSolutionsCount} concluída${opp.hiddenDoneSolutionsCount === 1 ? "" : "s"}`
+                  : "nenhuma solução ainda"
+              : opp.hiddenDoneSolutionsCount > 0
+                ? `${opp.hiddenDoneSolutionsCount} concluída${opp.hiddenDoneSolutionsCount === 1 ? "" : "s"} oculta${opp.hiddenDoneSolutionsCount === 1 ? "" : "s"}`
+                : ""}
           </div>
-        )}
-      </button>
+          <div
+            className="rm-node-actions ml-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              title="Arquivar problema"
+              aria-label={`Arquivar problema ${opp.title}`}
+              onClick={() => void onArchiveOpportunity(opp)}
+            >
+              <ArchiveIcon />
+            </button>
+            <button
+              type="button"
+              className="danger"
+              title="Excluir problema"
+              aria-label={`Excluir problema ${opp.title}`}
+              onClick={() => void onDeleteOpportunity(opp)}
+            >
+              <CloseIcon />
+            </button>
+          </div>
+        </div>
+      </div>
 
       {!pc && (
         <>
@@ -417,7 +750,6 @@ function OpportunityBranch({
                 obColor={obColor}
                 obSoft={obSoft}
                 objectiveId={objectiveId}
-                oppIndex={index}
                 sol={sol}
                 index={j}
                 total={opp.solutions.length}
@@ -425,23 +757,39 @@ function OpportunityBranch({
                 flip={flip}
                 open={open}
                 reload={reload}
+                onToggleSolutionDone={onToggleSolutionDone}
+                onArchiveSolution={onArchiveSolution}
+                onArchiveTask={onArchiveTask}
+                onDeleteTask={onDeleteTask}
               />
             ))}
-            <button
-              type="button"
-              className="pb-1.5 pl-[26px] text-left text-[13px] font-bold text-[var(--rm-muted-2)]"
-              onClick={async () => {
-                const title = window.prompt("Nova solução");
-                if (!title) return;
-                await createSolution({
-                  opportunity_id: opp.id,
-                  title,
-                });
-                await reload();
-              }}
-            >
-              + Solução
-            </button>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-1.5 pl-[26px]">
+              <button
+                type="button"
+                className="text-left text-[13px] font-bold text-[var(--rm-muted-2)] hover:text-[var(--rm-ink)]"
+                onClick={async () => {
+                  const title = window.prompt("Nova solução");
+                  if (!title) return;
+                  await createSolution({
+                    opportunity_id: opp.id,
+                    title,
+                  });
+                  await reload();
+                }}
+              >
+                + Solução
+              </button>
+              {opp.hiddenDoneSolutionsCount > 0 && (
+                <button
+                  type="button"
+                  className="text-left text-[12px] font-bold text-[var(--rm-ok)] hover:underline"
+                  onClick={onShowDoneSolutions}
+                >
+                  Ver {opp.hiddenDoneSolutionsCount} concluída
+                  {opp.hiddenDoneSolutionsCount === 1 ? "" : "s"}
+                </button>
+              )}
+            </div>
           </div>
         </>
       )}
@@ -453,7 +801,6 @@ function SolutionBranch({
   obColor,
   obSoft,
   objectiveId,
-  oppIndex,
   sol,
   index,
   total,
@@ -461,11 +808,14 @@ function SolutionBranch({
   flip,
   open,
   reload,
+  onToggleSolutionDone,
+  onArchiveSolution,
+  onArchiveTask,
+  onDeleteTask,
 }: {
   obColor: string;
   obSoft: string;
   objectiveId: string;
-  oppIndex: number;
   sol: TreeSolution;
   index: number;
   total: number;
@@ -473,12 +823,17 @@ function SolutionBranch({
   flip: (key: string, cur: boolean) => void;
   open: (kind: "opp" | "sol" | "task", id: string) => void;
   reload: () => Promise<void>;
+  onToggleSolutionDone: (sol: TreeSolution) => Promise<void>;
+  onArchiveSolution: (sol: TreeSolution) => Promise<void>;
+  onArchiveTask: (task: RmTask) => Promise<void>;
+  onDeleteTask: (task: RmTask) => Promise<void>;
 }) {
-  const sk = `s:${objectiveId}-${oppIndex}-${index}`;
+  const sk = `s:${sol.id}`;
   const sc = isCollapsed(sk, sol.status === "depois");
   const ends = lineEnds(index, total);
   const pill = statusPill(sol.status);
   const faded = isFaded(sol.status);
+  const solDone = isSolutionDone(sol);
   const done = sol.tasks.filter((t) => t.completed).length;
   const hasTasks = sol.tasks.length > 0;
 
@@ -493,10 +848,18 @@ function SolutionBranch({
       />
       <div className="absolute left-0 top-8 h-0.5 w-[26px] bg-[var(--rm-ink)]" />
 
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => open("sol", sol.id)}
-        className="flex w-[250px] shrink-0 flex-col gap-1.5 rounded-[12px] border-2 border-[var(--rm-ink)] px-3.5 py-2.5 text-left"
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            open("sol", sol.id);
+          }
+        }}
+        className="rm-node-card flex w-[250px] shrink-0 cursor-pointer flex-col gap-1.5 rounded-[12px] border-2 border-[var(--rm-ink)] px-3.5 py-2.5 text-left"
         style={{
           background: obSoft,
           boxShadow: sol.is_focus ? `4px 4px 0 ${INK}` : undefined,
@@ -504,24 +867,17 @@ function SolutionBranch({
       >
         <div className="flex items-center gap-1.5">
           {hasTasks && (
-            <span
-              role="button"
-              tabIndex={0}
+            <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 flip(sk, sc);
               }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  flip(sk, sc);
-                }
-              }}
+              aria-label={sc ? "Expandir solução" : "Recolher solução"}
               className="flex h-[22px] w-[22px] items-center justify-center rounded-md border-[1.5px] border-[var(--rm-ink)] text-[11px]"
             >
               {sc ? "▸" : "▾"}
-            </span>
+            </button>
           )}
           <span
             className="text-[12px] font-extrabold"
@@ -549,12 +905,44 @@ function SolutionBranch({
           </span>
         </div>
         <div className="text-[14px] font-semibold leading-snug">{sol.title}</div>
-        <div className="text-[12px] text-[var(--rm-muted)]">
-          {hasTasks
-            ? `${done}/${sol.tasks.length} tasks feitas`
-            : "sem tasks ainda"}
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[12px] text-[var(--rm-muted)]">
+            {hasTasks
+              ? `${done}/${sol.tasks.length} tasks feitas`
+              : "sem tasks ainda"}
+          </div>
+          <div
+            className="rm-node-actions"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="ok"
+              title={
+                solDone
+                  ? "Reabrir solução"
+                  : "Marcar solução como concluída"
+              }
+              aria-label={
+                solDone
+                  ? `Reabrir solução ${sol.title}`
+                  : `Concluir solução ${sol.title}`
+              }
+              onClick={() => void onToggleSolutionDone(sol)}
+            >
+              {solDone ? <ReopenIcon /> : <CheckIcon />}
+            </button>
+            <button
+              type="button"
+              title="Arquivar solução"
+              aria-label={`Arquivar solução ${sol.title}`}
+              onClick={() => void onArchiveSolution(sol)}
+            >
+              <ArchiveIcon />
+            </button>
+          </div>
         </div>
-      </button>
+      </div>
 
       {hasTasks && !sc && (
         <>
@@ -563,7 +951,7 @@ function SolutionBranch({
             {sol.tasks.map((t) => (
               <div
                 key={t.id}
-                className="flex items-start gap-2 py-1.5"
+                className="rm-tree-task-row flex items-start gap-2 py-1.5"
               >
                 <button
                   type="button"
@@ -610,6 +998,25 @@ function SolutionBranch({
                       ? "próximo"
                       : "depois"}
                 </span>
+                <div className="rm-tree-task-actions">
+                  <button
+                    type="button"
+                    title="Arquivar task"
+                    aria-label={`Arquivar task ${t.title}`}
+                    onClick={() => void onArchiveTask(t)}
+                  >
+                    <ArchiveIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="danger"
+                    title="Excluir task"
+                    aria-label={`Excluir task ${t.title}`}
+                    onClick={() => void onDeleteTask(t)}
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
               </div>
             ))}
             <button
@@ -653,6 +1060,80 @@ function SolutionBranch({
         </div>
       )}
     </div>
+  );
+}
+
+function ArchiveIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <rect
+        x="2"
+        y="2.5"
+        width="12"
+        height="3"
+        rx="0.8"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M3.2 5.5v7.2a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V5.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M6.2 8.8h3.6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M3.2 8.4l3.1 3.2L12.8 4.8"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ReopenIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M5 6.5H2.8V4.3"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3.2 6.5a5 5 0 1 1 .8 4.6"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M4 4l8 8M12 4l-8 8"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
