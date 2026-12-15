@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   collectArchivedItems,
   countDoneSolutions,
+  countResolvedOpportunities,
   filterActiveTasksForFoco,
   filterTreeForArvores,
   pickFocusForObjective,
@@ -103,7 +104,7 @@ function makeObj(overrides: Partial<TreeObjective> = {}): TreeObjective {
   };
 }
 
-describe("filterTreeForArvores — concluídas e arquivados", () => {
+describe("filterTreeForArvores — concluídas, resolvidos e arquivados", () => {
   it("oculta soluções validada na visualização padrão e contabiliza ocultas", () => {
     const tree = [
       makeObj({
@@ -134,6 +135,36 @@ describe("filterTreeForArvores — concluídas e arquivados", () => {
       ["s-active", "s-done"]
     );
     assert.equal(withDone[0].opportunities[0].hiddenDoneSolutionsCount, 0);
+  });
+
+  it("oculta problemas resolvidos na visualização padrão e recupera com o toggle", () => {
+    const tree = [
+      makeObj({
+        opportunities: [
+          makeOpp({ id: "op-active", status: "agora" }),
+          makeOpp({ id: "op-resolved", status: "resolvido" }),
+        ],
+      }),
+    ];
+
+    const defaultView = filterTreeForArvores(tree, {
+      showDoneSolutions: false,
+      showResolvedOpportunities: false,
+    });
+    assert.deepEqual(
+      defaultView[0].opportunities.map((o) => o.id),
+      ["op-active"]
+    );
+    assert.equal(countResolvedOpportunities(tree), 1);
+
+    const withResolved = filterTreeForArvores(tree, {
+      showDoneSolutions: false,
+      showResolvedOpportunities: true,
+    });
+    assert.deepEqual(
+      withResolved[0].opportunities.map((o) => o.id),
+      ["op-active", "op-resolved"]
+    );
   });
 
   it("oculta problemas, soluções e tasks arquivados da árvore padrão", () => {
@@ -267,10 +298,11 @@ describe("Foco e painel do problema", () => {
     );
   });
 
-  it("pickFocusForObjective ignora arquivados e soluções concluídas/descartadas", () => {
+  it("pickFocusForObjective ignora arquivados, resolvidos e soluções concluídas/descartadas", () => {
     const ob = makeObj({
       opportunities: [
         makeOpp({ id: "op-arch", is_focus: true, archived_at: NOW }),
+        makeOpp({ id: "op-resolved", is_focus: true, status: "resolvido" }),
         makeOpp({
           id: "op-2",
           solutions: [
@@ -295,6 +327,33 @@ describe("Foco e painel do problema", () => {
     assert.equal(picked.solution?.id, "s-live");
     assert.equal(picked.doneTasks, 1);
     assert.equal(picked.totalTasks, 2);
+  });
+
+  it("filterActiveTasksForFoco exclui tasks de problemas resolvidos", () => {
+    const tActive = makeTask({ id: "t-1", solution_id: "s-1" });
+    const tInResolved = makeTask({ id: "t-2", solution_id: "s-resolved" });
+    const tree = [
+      makeObj({
+        opportunities: [
+          makeOpp({
+            id: "op-1",
+            solutions: [makeSol({ id: "s-1", tasks: [tActive] })],
+          }),
+          makeOpp({
+            id: "op-resolved",
+            status: "resolvido",
+            solutions: [
+              makeSol({ id: "s-resolved", tasks: [tInResolved] }),
+            ],
+          }),
+        ],
+      }),
+    ];
+    const visible = filterActiveTasksForFoco(tree, [tActive, tInResolved]);
+    assert.deepEqual(
+      visible.map((t) => t.id),
+      ["t-1"]
+    );
   });
 
   it("splitOpportunitySolutions separa ativas, concluídas e conta arquivadas", () => {

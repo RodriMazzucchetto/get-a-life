@@ -529,11 +529,22 @@ export async function updateOpportunityStatus(
   status: OpportunityStatus
 ) {
   const supabase = sb();
-  const { error } = await supabase
+  const patch: Partial<RmOpportunity> = { status };
+  if (status === "resolvido") {
+    patch.is_focus = false;
+  }
+  const { data, error } = await supabase
     .from("rm_opportunities")
-    .update({ status })
-    .eq("id", id);
+    .update(patch)
+    .eq("id", id)
+    .select("id, status, is_focus");
   if (error) throw error;
+  if (!data?.length) {
+    throw new Error(
+      "Não foi possível atualizar o problema (sem permissão ou já removido)."
+    );
+  }
+  return patch;
 }
 
 export async function updateOpportunity(
@@ -614,11 +625,17 @@ export async function archiveOpportunity(id: string, archived: boolean) {
   const patch: Partial<RmOpportunity> = archived
     ? { archived_at: new Date().toISOString(), is_focus: false }
     : { archived_at: null };
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("rm_opportunities")
     .update(patch)
-    .eq("id", id);
+    .eq("id", id)
+    .select("id, archived_at, is_focus");
   if (error) throw error;
+  if (!data?.length) {
+    throw new Error(
+      "Não foi possível arquivar o problema (sem permissão ou coluna ausente)."
+    );
+  }
   return patch;
 }
 
@@ -627,11 +644,17 @@ export async function archiveSolution(id: string, archived: boolean) {
   const patch: Partial<RmSolution> = archived
     ? { archived_at: new Date().toISOString(), is_focus: false }
     : { archived_at: null };
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("rm_solutions")
     .update(patch)
-    .eq("id", id);
+    .eq("id", id)
+    .select("id, archived_at, is_focus");
   if (error) throw error;
+  if (!data?.length) {
+    throw new Error(
+      "Não foi possível arquivar a solução (sem permissão ou coluna ausente)."
+    );
+  }
   return patch;
 }
 
@@ -640,11 +663,17 @@ export async function archiveTask(id: string, archived: boolean) {
   const patch: Partial<RmTask> = {
     archived_at: archived ? new Date().toISOString() : null,
   };
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("rm_tasks")
     .update(patch)
-    .eq("id", id);
+    .eq("id", id)
+    .select("id, archived_at");
   if (error) throw error;
+  if (!data?.length) {
+    throw new Error(
+      "Não foi possível arquivar a task (sem permissão ou coluna ausente)."
+    );
+  }
   return patch;
 }
 
