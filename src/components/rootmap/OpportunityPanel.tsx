@@ -17,6 +17,7 @@ import {
 } from "@/lib/rootmap/queries";
 import {
   isArchived,
+  isOpportunityResolved,
   splitOpportunitySolutions,
 } from "@/lib/rootmap/treeVisibility";
 import type {
@@ -122,11 +123,22 @@ export function OpportunityPanel({ id }: { id: string }) {
 
   const color = objective.color;
   const archived = isArchived(opportunity);
+  const resolved = isOpportunityResolved(opportunity);
   const {
     active: activeSolutions,
     done: doneSolutions,
     archivedCount: archivedSolutionsCount,
   } = splitOpportunitySolutions(solutions);
+
+  async function applyStatus(st: OpportunityStatus) {
+    try {
+      const patch = await updateOpportunityStatus(id, st);
+      setOpportunity((o) => (o ? { ...o, ...patch } : o));
+      patchOpportunity(id, patch);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao atualizar status");
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -152,6 +164,21 @@ export function OpportunityPanel({ id }: { id: string }) {
             }}
           >
             Restaurar
+          </button>
+        </div>
+      )}
+      {resolved && !archived && (
+        <div className="flex items-center justify-between gap-3 rounded-[12px] border-2 border-[var(--rm-ok)] bg-[var(--rm-card)] px-4 py-2.5 text-[13px] font-semibold">
+          <span>
+            Problema resolvido — oculto na visualização padrão de Árvores
+            (ative “Mostrar resolvidos”).
+          </span>
+          <button
+            type="button"
+            className="rm-pill text-[12px]"
+            onClick={() => void applyStatus("agora")}
+          >
+            Reabrir
           </button>
         </div>
       )}
@@ -210,11 +237,7 @@ export function OpportunityPanel({ id }: { id: string }) {
                       ? { background: color, color: "#fff" }
                       : { color }
                   }
-                  onClick={async () => {
-                    await updateOpportunityStatus(id, st);
-                    setOpportunity((o) => (o ? { ...o, status: st } : o));
-                    patchOpportunity(id, { status: st });
-                  }}
+                  onClick={() => void applyStatus(st)}
                 >
                   {st}
                 </button>
@@ -395,6 +418,23 @@ export function OpportunityPanel({ id }: { id: string }) {
       </div>
 
       <div className="flex flex-wrap gap-2">
+        {resolved ? (
+          <button
+            type="button"
+            className="rm-btn"
+            onClick={() => void applyStatus("agora")}
+          >
+            Reabrir problema
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="rm-btn"
+            onClick={() => void applyStatus("resolvido")}
+          >
+            Marcar como resolvido
+          </button>
+        )}
         <button
           type="button"
           className="rm-btn rm-btn-ghost"

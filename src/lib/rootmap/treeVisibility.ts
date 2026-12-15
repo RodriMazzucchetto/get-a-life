@@ -16,12 +16,23 @@ export function isSolutionDone(sol: Pick<RmSolution, "status">): boolean {
   return sol.status === "validada";
 }
 
+/** Problema / oportunidade resolvido — some da vista padrão, como soluções concluídas. */
+export function isOpportunityResolved(
+  opp: Pick<RmOpportunity, "status">
+): boolean {
+  return opp.status === "resolvido";
+}
+
 export function isSolutionActiveForFocus(sol: RmSolution): boolean {
   return (
     !isArchived(sol) &&
     sol.status !== "validada" &&
     sol.status !== "descartada"
   );
+}
+
+export function isOpportunityActiveForFocus(opp: RmOpportunity): boolean {
+  return !isArchived(opp) && !isOpportunityResolved(opp);
 }
 
 export type VisibleOpportunity = TreeOpportunity & {
@@ -34,12 +45,17 @@ export type VisibleObjective = Omit<TreeObjective, "opportunities"> & {
 
 export function filterTreeForArvores(
   objectives: TreeObjective[],
-  opts: { showDoneSolutions: boolean }
+  opts: {
+    showDoneSolutions: boolean;
+    showResolvedOpportunities?: boolean;
+  }
 ): VisibleObjective[] {
+  const showResolved = opts.showResolvedOpportunities ?? false;
   return objectives.map((ob) => ({
     ...ob,
     opportunities: ob.opportunities
       .filter((opp) => !isArchived(opp))
+      .filter((opp) => showResolved || !isOpportunityResolved(opp))
       .map((opp) => {
         const nonArchivedSolutions = opp.solutions.filter(
           (sol) => !isArchived(sol)
@@ -69,10 +85,23 @@ export function countDoneSolutions(objectives: TreeObjective[]): number {
   let count = 0;
   for (const ob of objectives) {
     for (const opp of ob.opportunities) {
-      if (isArchived(opp)) continue;
+      if (isArchived(opp) || isOpportunityResolved(opp)) continue;
       for (const sol of opp.solutions) {
         if (!isArchived(sol) && isSolutionDone(sol)) count += 1;
       }
+    }
+  }
+  return count;
+}
+
+/** Total de problemas resolvidos (não arquivados) nos objetivos dados. */
+export function countResolvedOpportunities(
+  objectives: TreeObjective[]
+): number {
+  let count = 0;
+  for (const ob of objectives) {
+    for (const opp of ob.opportunities) {
+      if (!isArchived(opp) && isOpportunityResolved(opp)) count += 1;
     }
   }
   return count;
@@ -162,18 +191,18 @@ export function collectArchivedItems(
   return items.sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));
 }
 
-/** Tasks visíveis na tela Foco (exclui tasks arquivadas ou de pais arquivados). */
+/** Tasks visíveis na tela Foco (exclui tasks arquivadas ou de pais arquivados/resolvidos). */
 export function filterActiveTasksForFoco(
   tree: TreeObjective[],
   tasks: RmTask[]
 ): RmTask[] {
-  const archivedSolutionIds = new Set<string>();
+  const hiddenSolutionIds = new Set<string>();
   for (const ob of tree) {
     for (const opp of ob.opportunities) {
-      const oppArchived = isArchived(opp);
+      const oppHidden = !isOpportunityActiveForFocus(opp);
       for (const sol of opp.solutions) {
-        if (oppArchived || isArchived(sol)) {
-          archivedSolutionIds.add(sol.id);
+        if (oppHidden || isArchived(sol)) {
+          hiddenSolutionIds.add(sol.id);
         }
       }
     }
@@ -181,18 +210,20 @@ export function filterActiveTasksForFoco(
   return tasks.filter(
     (t) =>
       !isArchived(t) &&
-      (!t.solution_id || !archivedSolutionIds.has(t.solution_id))
+      (!t.solution_id || !hiddenSolutionIds.has(t.solution_id))
   );
 }
 
-/** Problema e solução em foco para Foco / Objetivos (ignora arquivados e soluções concluídas/descartadas). */
+/** Problema e solução em foco para Foco / Objetivos (ignora arquivados, resolvidos e soluções concluídas/descartadas). */
 export function pickFocusForObjective(ob: TreeObjective): {
   opportunity: TreeOpportunity | undefined;
   solution: TreeSolution | undefined;
   doneTasks: number;
   totalTasks: number;
 } {
-  const activeOpps = ob.opportunities.filter((o) => !isArchived(o));
+  const activeOpps = ob.opportunities.filter((o) =>
+    isOpportunityActiveForFocus(o)
+  );
   const opportunity =
     activeOpps.find((o) => o.is_focus) ?? activeOpps[0];
   const activeSols =

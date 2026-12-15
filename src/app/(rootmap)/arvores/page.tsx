@@ -15,12 +15,15 @@ import {
   deleteOpportunity,
   deleteTask,
   toggleTaskDone,
+  updateOpportunityStatus,
   updateSolutionStatus,
 } from "@/lib/rootmap/queries";
 import {
   collectArchivedItems,
   countDoneSolutions,
+  countResolvedOpportunities,
   filterTreeForArvores,
+  isOpportunityResolved,
   isSolutionDone,
   type ArchivedTreeItem,
   type VisibleOpportunity,
@@ -58,9 +61,17 @@ function statusPill(st: string) {
       bd: "oklch(0.5 0.13 150)",
     };
   }
-  if (st === "descartada" || st === "resolvido") {
+  if (st === "resolvido") {
     return {
-      label: st === "resolvido" ? "Resolvido" : "Descartada",
+      label: "Resolvido",
+      bg: "oklch(0.5 0.13 150)",
+      fg: "#fff",
+      bd: "oklch(0.5 0.13 150)",
+    };
+  }
+  if (st === "descartada") {
+    return {
+      label: "Descartada",
       bg: "transparent",
       fg: "var(--rm-muted)",
       bd: "var(--rm-line)",
@@ -75,7 +86,7 @@ function statusPill(st: string) {
 }
 
 function isFaded(st: string) {
-  return st === "depois" || st === "descartada";
+  return st === "depois" || st === "descartada" || st === "resolvido";
 }
 
 function lineEnds(i: number, n: number) {
@@ -103,6 +114,8 @@ function ArvoresInner() {
   const filterParam = params.get("obj");
   const [filter, setFilter] = useState<string>(filterParam ?? "all");
   const [showDoneSolutions, setShowDoneSolutions] = useState(false);
+  const [showResolvedOpportunities, setShowResolvedOpportunities] =
+    useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -123,12 +136,21 @@ function ArvoresInner() {
   );
 
   const visible = useMemo(
-    () => filterTreeForArvores(scopedObjectives, { showDoneSolutions }),
-    [scopedObjectives, showDoneSolutions]
+    () =>
+      filterTreeForArvores(scopedObjectives, {
+        showDoneSolutions,
+        showResolvedOpportunities,
+      }),
+    [scopedObjectives, showDoneSolutions, showResolvedOpportunities]
   );
 
   const doneSolutionsCount = useMemo(
     () => countDoneSolutions(scopedObjectives),
+    [scopedObjectives]
+  );
+
+  const resolvedOpportunitiesCount = useMemo(
+    () => countResolvedOpportunities(scopedObjectives),
     [scopedObjectives]
   );
 
@@ -142,6 +164,19 @@ function ArvoresInner() {
   }
   function flip(key: string, cur: boolean) {
     setCollapsed((s) => ({ ...s, [key]: !cur }));
+  }
+
+  async function handleToggleOpportunityResolved(opp: VisibleOpportunity) {
+    setActionError(null);
+    const nextStatus = isOpportunityResolved(opp) ? "agora" : "resolvido";
+    try {
+      const patch = await updateOpportunityStatus(opp.id, nextStatus);
+      patchOpportunity(opp.id, patch);
+    } catch (e) {
+      setActionError(
+        e instanceof Error ? e.message : "Erro ao atualizar problema"
+      );
+    }
   }
 
   async function handleArchiveOpportunity(opp: VisibleOpportunity) {
@@ -300,6 +335,17 @@ function ArvoresInner() {
           >
             Mostrar concluídas
             {doneSolutionsCount > 0 ? ` · ${doneSolutionsCount}` : ""}
+          </button>
+          <button
+            type="button"
+            className="rm-pill"
+            data-active={showResolvedOpportunities}
+            onClick={() => setShowResolvedOpportunities((v) => !v)}
+          >
+            Mostrar resolvidos
+            {resolvedOpportunitiesCount > 0
+              ? ` · ${resolvedOpportunitiesCount}`
+              : ""}
           </button>
           <button
             type="button"
@@ -545,6 +591,9 @@ function ArvoresInner() {
                         open={open}
                         reload={reload}
                         onShowDoneSolutions={() => setShowDoneSolutions(true)}
+                        onToggleOpportunityResolved={
+                          handleToggleOpportunityResolved
+                        }
                         onArchiveOpportunity={handleArchiveOpportunity}
                         onDeleteOpportunity={handleDeleteOpportunity}
                         onToggleSolutionDone={handleToggleSolutionDone}
@@ -605,6 +654,7 @@ function OpportunityBranch({
   open,
   reload,
   onShowDoneSolutions,
+  onToggleOpportunityResolved,
   onArchiveOpportunity,
   onDeleteOpportunity,
   onToggleSolutionDone,
@@ -623,6 +673,7 @@ function OpportunityBranch({
   open: (kind: "opp" | "sol" | "task", id: string) => void;
   reload: () => Promise<void>;
   onShowDoneSolutions: () => void;
+  onToggleOpportunityResolved: (opp: VisibleOpportunity) => Promise<void>;
   onArchiveOpportunity: (opp: VisibleOpportunity) => Promise<void>;
   onDeleteOpportunity: (opp: VisibleOpportunity) => Promise<void>;
   onToggleSolutionDone: (sol: TreeSolution) => Promise<void>;
@@ -635,6 +686,7 @@ function OpportunityBranch({
   const ends = lineEnds(index, total);
   const pill = statusPill(opp.status);
   const faded = isFaded(opp.status);
+  const oppResolved = isOpportunityResolved(opp);
 
   return (
     <div
@@ -719,6 +771,23 @@ function OpportunityBranch({
             className="rm-node-actions ml-auto"
             onClick={(e) => e.stopPropagation()}
           >
+            <button
+              type="button"
+              className="ok"
+              title={
+                oppResolved
+                  ? "Reabrir problema"
+                  : "Marcar problema como resolvido"
+              }
+              aria-label={
+                oppResolved
+                  ? `Reabrir problema ${opp.title}`
+                  : `Resolver problema ${opp.title}`
+              }
+              onClick={() => void onToggleOpportunityResolved(opp)}
+            >
+              {oppResolved ? <ReopenIcon /> : <CheckIcon />}
+            </button>
             <button
               type="button"
               title="Arquivar problema"
