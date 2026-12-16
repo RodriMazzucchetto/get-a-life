@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ObjectiveEditorModal } from "@/components/rootmap/ObjectiveEditorModal";
+import { ScorecardMetricList } from "@/components/rootmap/ScorecardMetricList";
 import { useRootmapTree } from "@/contexts/RootmapTreeContext";
+import { useScorecardMetrics } from "@/hooks/useScorecardMetrics";
 import { pickFocusForObjective } from "@/lib/rootmap/treeVisibility";
 import type { TreeObjective } from "@/lib/rootmap/types";
 
 export default function ObjetivosPage() {
   const { tree, companies, loading, error, reload } = useRootmapTree();
+  const scorecard = useScorecardMetrics();
   const [editor, setEditor] = useState<
     null | { mode: "create" } | { mode: "edit"; objective: TreeObjective }
   >(null);
@@ -78,9 +81,20 @@ export default function ObjetivosPage() {
                     {ob.description}
                   </p>
                 )}
-                {ob.metric && (
-                  <p className="mt-1 text-[14px] font-semibold">{ob.metric}</p>
-                )}
+                <div className="mt-4">
+                  <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted)]">
+                    Scorecard
+                  </div>
+                  <ScorecardMetricList
+                    metrics={scorecard.forCompany(ob.company_id)}
+                    latest={scorecard.latest}
+                    emptyText={
+                      scorecard.loading
+                        ? "Carregando…"
+                        : "Sem métricas. Crie aqui ao editar ou na aba Scorecard."
+                    }
+                  />
+                </div>
                 <div className="mt-4 space-y-2 text-[14px]">
                   <div>
                     <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted)]">
@@ -131,6 +145,7 @@ export default function ObjetivosPage() {
           onSaved={async () => {
             await reload();
           }}
+          onScorecardChange={() => void scorecard.reload()}
         />
       )}
     </div>

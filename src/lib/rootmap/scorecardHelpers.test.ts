@@ -4,6 +4,7 @@ import {
   formatNumber,
   hitsTarget,
   isoWeek,
+  latestByMetric,
   mondayOf,
   parseNumber,
   recentWeeks,
@@ -49,5 +50,19 @@ describe('scorecard — números e meta', () => {
     assert.equal(hitsTarget('up', 15, 14), false)
     assert.equal(hitsTarget('down', 70, 70), true)
     assert.equal(hitsTarget('down', 70, 81), false)
+  })
+})
+
+describe('scorecard — último valor por métrica', () => {
+  it('pega a semana mais recente de cada métrica', () => {
+    const m = latestByMetric([
+      { metric_id: 'a', week_start: '2026-11-30', value: 3 },
+      { metric_id: 'a', week_start: '2026-12-07', value: 5 },
+      { metric_id: 'b', week_start: '2026-11-23', value: 9 },
+      { metric_id: 'a', week_start: '2026-11-23', value: 1 },
+    ])
+    assert.deepEqual(m.get('a'), { week_start: '2026-12-07', value: 5 })
+    assert.deepEqual(m.get('b'), { week_start: '2026-11-23', value: 9 })
+    assert.equal(m.get('c'), undefined)
   })
 })

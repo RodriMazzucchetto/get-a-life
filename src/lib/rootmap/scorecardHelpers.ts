@@ -65,3 +65,17 @@ export function hitsTarget(direction: ScorecardDirection, target: number, value:
 export function weekLabel(d: Date): { code: string; date: string } {
   return { code: `S${isoWeek(d)}`, date: `${d.getDate()} ${MONTHS_PT[d.getMonth()]}` }
 }
+
+/** Para cada métrica, o valor da semana mais recente preenchida. */
+export function latestByMetric<T extends { metric_id: string; week_start: string; value: number }>(
+  entries: T[]
+): Map<string, { week_start: string; value: number }> {
+  const out = new Map<string, { week_start: string; value: number }>()
+  for (const e of entries) {
+    const cur = out.get(e.metric_id)
+    if (!cur || e.week_start > cur.week_start) {
+      out.set(e.metric_id, { week_start: e.week_start, value: e.value })
+    }
+  }
+  return out
+}

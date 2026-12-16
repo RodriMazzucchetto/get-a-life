@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { RootmapOverlay } from "./RootmapOverlay";
+import { ScorecardMetricList } from "./ScorecardMetricList";
+import { useScorecardMetrics } from "@/hooks/useScorecardMetrics";
+import { parseNumber, type ScorecardDirection } from "@/lib/rootmap/scorecardHelpers";
 import {
   createObjective,
   createOpportunity,
@@ -22,6 +25,7 @@ export function ObjectiveEditorModal({
   nextPos,
   onClose,
   onSaved,
+  onScorecardChange,
 }: {
   mode: "create" | "edit";
   objective?: TreeObjective | null;
@@ -31,6 +35,8 @@ export function ObjectiveEditorModal({
   nextPos: number;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
+  /** Avisa quem abriu o modal que uma métrica nova entrou no Scorecard. */
+  onScorecardChange?: () => void;
 }) {
   const [companyId, setCompanyId] = useState("");
   const [title, setTitle] = useState("");
@@ -40,6 +46,11 @@ export function ObjectiveEditorModal({
   const [newOpp, setNewOpp] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scorecard = useScorecardMetrics();
+  const [newMetricName, setNewMetricName] = useState("");
+  const [newMetricTarget, setNewMetricTarget] = useState("");
+  const [newMetricDir, setNewMetricDir] = useState<ScorecardDirection>("up");
+  const [metricBusy, setMetricBusy] = useState(false);
 
   const selectable = useMemo(() => {
     const taken = new Set(takenCompanyIds);
@@ -99,6 +110,35 @@ export function ObjectiveEditorModal({
     () => Boolean(companyId) && title.trim().length > 0,
     [companyId, title]
   );
+
+  const newMetricTargetNum = parseNumber(newMetricTarget);
+  const canAddMetric =
+    Boolean(companyId) &&
+    newMetricName.trim().length > 0 &&
+    newMetricTargetNum !== null &&
+    !metricBusy;
+
+  /** Cria a métrica direto no Scorecard, ligada à empresa do objetivo. */
+  async function addMetric() {
+    if (!canAddMetric || newMetricTargetNum === null) return;
+    setMetricBusy(true);
+    setError(null);
+    try {
+      await scorecard.createMetric({
+        name: newMetricName.trim(),
+        target: newMetricTargetNum,
+        direction: newMetricDir,
+        company_id: companyId,
+      });
+      setNewMetricName("");
+      setNewMetricTarget("");
+      onScorecardChange?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao criar métrica");
+    } finally {
+      setMetricBusy(false);
+    }
+  }
 
   function addOppDraft() {
     const t = newOpp.trim();
@@ -278,17 +318,106 @@ export function ObjectiveEditorModal({
           />
         </label>
 
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted)]">
-            Métrica
-          </span>
-          <input
-            value={metric}
-            onChange={(e) => setMetric(e.target.value)}
-            placeholder="Ex: Pedidos/mês: 18 → 60"
-            className="rounded-[10px] border-2 border-[var(--rm-ink)] bg-[var(--rm-card)] px-3 py-2.5 text-[14px] outline-none"
-          />
-        </label>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted)]">
+              Scorecard
+            </span>
+            {selected && (
+              <span className="text-[12px] text-[var(--rm-muted)]">
+                métricas semanais de {selected.tag}
+              </span>
+            )}
+          </div>
+          {companyId ? (
+            <ScorecardMetricList
+              metrics={scorecard.forCompany(companyId)}
+              latest={scorecard.latest}
+              emptyText={
+                scorecard.loading
+                  ? "Carregando…"
+                  : "Ainda sem métricas desta empresa no Scorecard."
+              }
+            />
+          ) : (
+            <p className="text-[13px] text-[var(--rm-muted)]">
+              Escolha a empresa para ver e criar métricas.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={newMetricName}
+              onChange={(e) => setNewMetricName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void addMetric();
+                }
+              }}
+              disabled={!companyId}
+              placeholder="Nova métrica (ex.: pedidos fechados)"
+              className="min-w-[180px] flex-1 rounded-[10px] border-2 border-[var(--rm-ink)] bg-[var(--rm-card)] px-3 py-2 text-[14px] outline-none disabled:opacity-50"
+            />
+            <span className="inline-flex overflow-hidden rounded-[9px] border-2 border-[var(--rm-ink)]">
+              {(
+                [
+                  { k: "up", l: "↑ maior", t: "Maior é melhor" },
+                  { k: "down", l: "↓ menor", t: "Menor é melhor" },
+                ] as const
+              ).map((x) => (
+                <button
+                  key={x.k}
+                  type="button"
+                  title={x.t}
+                  onClick={() => setNewMetricDir(x.k)}
+                  className="px-2.5 py-1.5 text-[12px] font-bold"
+                  style={
+                    newMetricDir === x.k
+                      ? { background: "var(--rm-ink)", color: "var(--rm-paper)" }
+                      : undefined
+                  }
+                >
+                  {x.l}
+                </button>
+              ))}
+            </span>
+            <input
+              value={newMetricTarget}
+              onChange={(e) => setNewMetricTarget(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void addMetric();
+                }
+              }}
+              disabled={!companyId}
+              inputMode="decimal"
+              placeholder="Meta"
+              aria-label="Meta semanal"
+              className="w-[72px] rounded-[9px] border-2 border-[var(--rm-ink)] bg-[var(--rm-card)] px-2 py-2 text-right text-[14px] font-bold outline-none disabled:opacity-50"
+            />
+            <button
+              type="button"
+              className="rm-btn rm-btn-ghost rounded-[10px]"
+              disabled={!canAddMetric}
+              onClick={() => void addMetric()}
+            >
+              {metricBusy ? "…" : "+ Add"}
+            </button>
+          </div>
+          {metric && (
+            <p className="text-[12px] text-[var(--rm-muted)]">
+              Métrica antiga (texto): <span className="font-semibold">{metric}</span>{" "}
+              <button
+                type="button"
+                className="font-bold underline underline-offset-2"
+                onClick={() => setMetric("")}
+              >
+                apagar ao salvar
+              </button>
+            </p>
+          )}
+        </div>
 
         <div className="flex flex-col gap-2">
           <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted)]">
