@@ -1,6 +1,23 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  type DragEndEvent,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { RootmapOverlay } from "./RootmapOverlay";
 import { ScorecardMetricList } from "./ScorecardMetricList";
 import { useScorecardMetrics } from "@/hooks/useScorecardMetrics";
@@ -10,12 +27,20 @@ import {
   createOpportunity,
   deleteObjective,
   deleteOpportunity,
+  reorderOpportunities,
+  setOpportunityFocus,
   updateObjective,
 } from "@/lib/rootmap/queries";
-import { isArchived } from "@/lib/rootmap/treeVisibility";
+import { isArchived, isOpportunityResolved } from "@/lib/rootmap/treeVisibility";
 import type { RmCompany, TreeObjective } from "@/lib/rootmap/types";
 
-type DraftOpp = { key: string; id?: string; title: string; existing?: boolean };
+type DraftOpp = {
+  key: string;
+  id?: string;
+  title: string;
+  existing?: boolean;
+  resolved?: boolean;
+};
 
 export function ObjectiveEditorModal({
   mode,
@@ -44,6 +69,12 @@ export function ObjectiveEditorModal({
   const [metric, setMetric] = useState("");
   const [opps, setOpps] = useState<DraftOpp[]>([]);
   const [newOpp, setNewOpp] = useState("");
+  /** O usuário mudou a ordem: ao salvar, grava pos e põe ★ no primeiro. */
+  const [orderDirty, setOrderDirty] = useState(false);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scorecard = useScorecardMetrics();
@@ -90,19 +121,35 @@ export function ObjectiveEditorModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só ao trocar de objetivo
   }, [mode, objectiveId]);
 
+  // Ao trocar de objetivo, recomeça da ordem do banco.
+  useEffect(() => {
+    setOpps([]);
+    setOrderDirty(false);
+  }, [objectiveId]);
+
   useEffect(() => {
     if (mode !== "edit" || !objective) return;
-    setOpps(
-      objective.opportunities
-        .filter((o) => !isArchived(o))
-        .map((o) => ({
-          key: o.id,
-          id: o.id,
-          title: o.title,
-          existing: true,
-        }))
-    );
+    const fromDb: DraftOpp[] = objective.opportunities
+      .filter((o) => !isArchived(o))
+      .map((o) => ({
+        key: o.id,
+        id: o.id,
+        title: o.title,
+        existing: true,
+        resolved: isOpportunityResolved(o),
+      }));
+    // Mantém a ordem local (reordenação ainda não salva) e os rascunhos novos;
+    // problemas que sumiram do banco saem, os que chegaram vão para o fim.
+    setOpps((prev) => {
+      const byId = new Map(fromDb.map((o) => [o.key, o]));
+      const kept = prev.flatMap((o) =>
+        !o.existing ? [o] : byId.has(o.key) ? [byId.get(o.key)!] : []
+      );
+      const keptKeys = new Set(kept.map((o) => o.key));
+      return [...kept, ...fromDb.filter((o) => !keptKeys.has(o.key))];
+    });
   }, [mode, objectiveId, opportunitySig, objective]);
+
 
   const selected = companies.find((c) => c.id === companyId) ?? null;
 
@@ -138,6 +185,20 @@ export function ObjectiveEditorModal({
     } finally {
       setMetricBusy(false);
     }
+  }
+
+  function moveOpp(from: number, to: number) {
+    if (to < 0 || to >= opps.length || from === to) return;
+    setOpps((list) => arrayMove(list, from, to));
+    setOrderDirty(true);
+  }
+
+  function onOppDragEnd(e: DragEndEvent) {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const from = opps.findIndex((o) => o.key === active.id);
+    const to = opps.findIndex((o) => o.key === over.id);
+    if (from >= 0 && to >= 0) moveOpp(from, to);
   }
 
   function addOppDraft() {
@@ -178,13 +239,32 @@ export function ObjectiveEditorModal({
           description: description.trim() || null,
           metric: metric.trim() || null,
         });
-        const fresh = opps.filter((o) => !o.existing);
-        for (let i = 0; i < fresh.length; i++) {
-          await createOpportunity({
-            objective_id: objective.id,
-            title: fresh[i].title,
-            pos: (objective.opportunities.length + i + 1) * 1000,
-          });
+        // Cria os novos já na posição em que estão na lista.
+        const ids: string[] = [];
+        for (let i = 0; i < opps.length; i++) {
+          const o = opps[i];
+          if (o.existing && o.id) {
+            ids.push(o.id);
+          } else {
+            const created = await createOpportunity({
+              objective_id: objective.id,
+              title: o.title,
+              pos: orderDirty
+                ? (i + 1) * 1000
+                : (objective.opportunities.length + i + 1) * 1000,
+            });
+            ids.push(created.id);
+          }
+        }
+        if (orderDirty) {
+          await reorderOpportunities(ids);
+          // O primeiro problema ativo da lista vira o ★ (é o que o card mostra).
+          const topIdx = opps.findIndex((o) => !o.resolved);
+          const topId = topIdx >= 0 ? ids[topIdx] : undefined;
+          const current = objective.opportunities.find((o) => o.id === topId);
+          if (topId && !current?.is_focus) {
+            await setOpportunityFocus(topId, objective.id, true);
+          }
         }
       }
       await onSaved();
@@ -423,28 +503,37 @@ export function ObjectiveEditorModal({
           <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted)]">
             Problemas / oportunidades
           </span>
+          {opps.length > 1 && (
+            <p className="-mt-1 text-[12px] text-[var(--rm-muted)]">
+              Ordem = prioridade. Arraste ou use ↑ ↓; o primeiro vira o ★ em foco ao salvar.
+            </p>
+          )}
           <div className="space-y-2">
-            {opps.map((o) => (
-              <div
-                key={o.key}
-                className="flex items-start gap-2 rounded-[10px] border border-[var(--rm-line)] bg-[var(--rm-card)] px-3 py-2"
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={onOppDragEnd}
+            >
+              <SortableContext
+                items={opps.map((o) => o.key)}
+                strategy={verticalListSortingStrategy}
               >
-                <span className="mt-0.5 text-[12px] font-bold text-[var(--rm-muted)]">
-                  P
-                </span>
-                <span className="min-w-0 flex-1 text-[14px] font-semibold leading-snug">
-                  {o.title}
-                </span>
-                <button
-                  type="button"
-                  className="text-[12px] font-bold text-[var(--rm-muted)] hover:text-[oklch(0.5_0.18_25)]"
-                  disabled={busy}
-                  onClick={() => void removeOpp(o)}
-                >
-                  Remover
-                </button>
-              </div>
-            ))}
+                {opps.map((o, i) => (
+                  <SortableOppRow
+                    key={o.key}
+                    opp={o}
+                    index={i}
+                    isTop={i === opps.findIndex((x) => !x.resolved)}
+                    isLast={i === opps.length - 1}
+                    busy={busy}
+                    color={selected?.color}
+                    onUp={() => moveOpp(i, i - 1)}
+                    onDown={() => moveOpp(i, i + 1)}
+                    onRemove={() => void removeOpp(o)}
+                  />
+                ))}
+              </SortableContext>
+            </DndContext>
             {opps.length === 0 && (
               <p className="text-[13px] text-[var(--rm-muted)]">
                 Ainda sem problemas nesta árvore.
@@ -507,5 +596,94 @@ export function ObjectiveEditorModal({
         </div>
       </div>
     </RootmapOverlay>
+  );
+}
+
+function SortableOppRow({
+  opp,
+  index,
+  isTop,
+  isLast,
+  busy,
+  color,
+  onUp,
+  onDown,
+  onRemove,
+}: {
+  opp: DraftOpp;
+  index: number;
+  isTop: boolean;
+  isLast: boolean;
+  busy: boolean;
+  color?: string;
+  onUp: () => void;
+  onDown: () => void;
+  onRemove: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: opp.key });
+  const arrow =
+    "flex h-6 w-6 items-center justify-center rounded-md text-[13px] font-bold text-[var(--rm-muted)] hover:bg-[var(--rm-line-soft)] disabled:opacity-25";
+
+  return (
+    <div
+      ref={setNodeRef}
+      className="flex items-center gap-2 rounded-[10px] border bg-[var(--rm-card)] px-2 py-2"
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.6 : opp.resolved ? 0.6 : 1,
+        zIndex: isDragging ? 2 : undefined,
+        position: "relative",
+        borderColor: isTop ? (color ?? "var(--rm-ink)") : "var(--rm-line)",
+        borderWidth: isTop ? 2 : 1,
+      }}
+    >
+      <span
+        className="flex w-7 shrink-0 cursor-grab touch-none flex-col items-center text-[var(--rm-muted)] active:cursor-grabbing"
+        title="Arrastar para reordenar"
+        {...attributes}
+        {...listeners}
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+          {[2, 6, 10].map((y) =>
+            [3.5, 8.5].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" fill="currentColor" />)
+          )}
+        </svg>
+        <span className="text-[11px] font-bold">#{index + 1}</span>
+      </span>
+      <span className="min-w-0 flex-1 text-[14px] font-semibold leading-snug">
+        {isTop && (
+          <span className="mr-1" style={{ color: color ?? "var(--rm-ink)" }} title="Em foco">
+            ★
+          </span>
+        )}
+        {opp.title}
+        {opp.resolved && (
+          <span className="ml-1.5 text-[11px] font-bold uppercase text-[var(--rm-muted)]">
+            resolvido
+          </span>
+        )}
+        {!opp.existing && (
+          <span className="ml-1.5 text-[11px] font-bold uppercase text-[var(--rm-muted)]">
+            novo
+          </span>
+        )}
+      </span>
+      <button type="button" className={arrow} disabled={index === 0} onClick={onUp} aria-label="Subir prioridade">
+        ↑
+      </button>
+      <button type="button" className={arrow} disabled={isLast} onClick={onDown} aria-label="Descer prioridade">
+        ↓
+      </button>
+      <button
+        type="button"
+        className="text-[12px] font-bold text-[var(--rm-muted)] hover:text-[oklch(0.5_0.18_25)]"
+        disabled={busy}
+        onClick={onRemove}
+      >
+        Remover
+      </button>
+    </div>
   );
 }

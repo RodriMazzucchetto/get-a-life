@@ -767,6 +767,22 @@ export async function reorderTasks(orderedIds: string[]) {
   if (failed?.error) throw failed.error;
 }
 
+/** Grava a ordem (prioridade) dos problemas: pos = 1000, 2000, … */
+export async function reorderOpportunities(orderedIds: string[]) {
+  if (orderedIds.length === 0) return;
+  const supabase = sb();
+  const results = await Promise.all(
+    orderedIds.map((id, index) =>
+      supabase
+        .from("rm_opportunities")
+        .update({ pos: (index + 1) * 1000 })
+        .eq("id", id)
+    )
+  );
+  const failed = results.find((r) => r.error);
+  if (failed?.error) throw failed.error;
+}
+
 export async function deleteTask(taskId: string) {
   const supabase = sb();
   const { error } = await supabase.from("rm_tasks").delete().eq("id", taskId);
