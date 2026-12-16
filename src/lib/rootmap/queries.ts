@@ -44,11 +44,25 @@ export async function fetchTreeData(): Promise<{
   if (e3) throw e3;
   if (e5) throw e5;
 
-  const opps = (opportunities ?? []) as RmOpportunity[];
-  const sols = (solutions ?? []) as RmSolution[];
-  const tks = (tasks ?? []) as RmTask[];
+  // Objetivos arquivados (e tudo o que pende deles) saem da árvore e do Foco.
+  const allObjectives = (objectives ?? []) as RmObjective[];
+  const activeObjectives = allObjectives.filter((o) => !o.archived_at);
+  const activeObjectiveIds = new Set(activeObjectives.map((o) => o.id));
+  const opps = ((opportunities ?? []) as RmOpportunity[]).filter((o) =>
+    activeObjectiveIds.has(o.objective_id)
+  );
+  const activeOppIds = new Set(opps.map((o) => o.id));
+  const sols = ((solutions ?? []) as RmSolution[]).filter((s) =>
+    activeOppIds.has(s.opportunity_id)
+  );
+  const activeSolIds = new Set(sols.map((s) => s.id));
+  const tks = ((tasks ?? []) as RmTask[]).filter(
+    (t) =>
+      (!t.objective_id || activeObjectiveIds.has(t.objective_id)) &&
+      (!t.solution_id || activeSolIds.has(t.solution_id))
+  );
 
-  const tree = ((objectives ?? []) as RmObjective[]).map((ob) => ({
+  const tree = activeObjectives.map((ob) => ({
     ...ob,
     opportunities: opps
       .filter((o) => o.objective_id === ob.id)

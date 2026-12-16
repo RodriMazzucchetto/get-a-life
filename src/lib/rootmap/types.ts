@@ -28,6 +28,7 @@ export type RmObjective = {
   metric: string | null;
   color: string;
   soft_color: string;
+  archived_at?: string | null;
   pos: number;
   created_at: string;
   updated_at: string;
