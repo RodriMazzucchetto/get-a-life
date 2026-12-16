@@ -10,6 +10,7 @@ const NAV = [
   { href: "/foco", label: "Foco" },
   { href: "/arvores", label: "Árvores" },
   { href: "/objetivos", label: "Objetivos" },
+  { href: "/scorecard", label: "Scorecard" },
 ];
 
 export function RootmapShell({

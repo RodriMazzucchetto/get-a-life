@@ -1,0 +1,53 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  formatNumber,
+  hitsTarget,
+  isoWeek,
+  mondayOf,
+  parseNumber,
+  recentWeeks,
+  toDateKey,
+  weekLabel,
+} from './scorecardHelpers.ts'
+
+describe('scorecard — semanas', () => {
+  it('mondayOf devolve a segunda da semana (domingo pertence à semana anterior)', () => {
+    assert.equal(toDateKey(mondayOf(new Date(2026, 11, 16))), '2026-12-14')
+    assert.equal(toDateKey(mondayOf(new Date(2026, 11, 14))), '2026-12-14')
+    assert.equal(toDateKey(mondayOf(new Date(2026, 11, 20))), '2026-12-14')
+  })
+
+  it('recentWeeks lista a semana atual primeiro', () => {
+    const ws = recentWeeks(new Date(2026, 11, 16), 3).map(toDateKey)
+    assert.deepEqual(ws, ['2026-12-14', '2026-12-07', '2026-11-30'])
+  })
+
+  it('isoWeek e rótulo batem com o design', () => {
+    assert.equal(isoWeek(new Date(2026, 11, 14)), 51)
+    assert.deepEqual(weekLabel(new Date(2026, 10, 9)), { code: 'S46', date: '9 nov' })
+    assert.equal(isoWeek(new Date(2027, 0, 1)), 53)
+  })
+})
+
+describe('scorecard — números e meta', () => {
+  it('parseNumber aceita vírgula e rejeita lixo', () => {
+    assert.equal(parseNumber('6,5'), 6.5)
+    assert.equal(parseNumber(' 12 '), 12)
+    assert.equal(parseNumber(''), null)
+    assert.equal(parseNumber('abc'), null)
+    assert.equal(parseNumber(0), 0)
+  })
+
+  it('formatNumber usa vírgula', () => {
+    assert.equal(formatNumber(6.5), '6,5')
+    assert.equal(formatNumber(null), '')
+  })
+
+  it('hitsTarget respeita a direção', () => {
+    assert.equal(hitsTarget('up', 15, 15), true)
+    assert.equal(hitsTarget('up', 15, 14), false)
+    assert.equal(hitsTarget('down', 70, 70), true)
+    assert.equal(hitsTarget('down', 70, 81), false)
+  })
+})

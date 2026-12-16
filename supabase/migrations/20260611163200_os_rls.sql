@@ -1,0 +1,12 @@
+alter table public.os_blocks enable row level security;
+alter table public.os_goals enable row level security;
+alter table public.os_cycles enable row level security;
+alter table public.os_bets enable row level security;
+alter table public.os_bet_updates enable row level security;
+alter table public.os_tasks enable row level security;
+create policy "os_blocks_own" on public.os_blocks for all using (auth.uid() = user_id);
+create policy "os_goals_own" on public.os_goals for all using (auth.uid() = user_id);
+create policy "os_cycles_own" on public.os_cycles for all using (auth.uid() = user_id);
+create policy "os_bets_own" on public.os_bets for all using (auth.uid() = user_id);
+create policy "os_bet_updates_own" on public.os_bet_updates for all using (auth.uid() = user_id);
+create policy "os_tasks_own" on public.os_tasks for all using (auth.uid() = user_id);
