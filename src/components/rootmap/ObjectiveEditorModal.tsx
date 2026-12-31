@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
   DndContext,
@@ -20,6 +21,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { RootmapOverlay } from "./RootmapOverlay";
 import { ScorecardMetricList } from "./ScorecardMetricList";
+import { YearPlan } from "./YearPlan";
 import { useScorecardMetrics } from "@/hooks/useScorecardMetrics";
 import { parseNumber, type ScorecardDirection } from "@/lib/rootmap/scorecardHelpers";
 import {
@@ -326,15 +328,45 @@ export function ObjectiveEditorModal({
   }
 
   return (
-    <RootmapOverlay backLabel="Voltar" onClose={onClose} width={560}>
-      <div className="flex flex-col gap-5">
+    <RootmapOverlay
+      backLabel="Voltar"
+      onClose={onClose}
+      width={mode === "edit" ? 1360 : 560}
+    >
+      {mode === "edit" && objective && (
+        <div className="mb-7 flex flex-col gap-6">
+          <ObjectiveHeader objective={objective} onNavigate={onClose} />
+          <div className="border-t-[1.5px] border-dashed border-[var(--rm-line)] pt-5">
+            <YearPlan
+              key={objective.id}
+              objective={objective}
+              metrics={scorecard.forCompany(objective.company_id)}
+              metricsLoading={scorecard.loading}
+            />
+          </div>
+        </div>
+      )}
+      <div
+        className={
+          mode === "edit"
+            ? "flex max-w-[720px] flex-col gap-5 border-t-[1.5px] border-dashed border-[var(--rm-line)] pt-5"
+            : "flex flex-col gap-5"
+        }
+      >
         <div>
-          <h1 className="rm-display text-[32px] font-extrabold leading-tight">
-            {mode === "create" ? "Nova árvore" : "Editar objetivo"}
-          </h1>
+          {mode === "create" ? (
+            <h1 className="rm-display text-[32px] font-extrabold leading-tight">
+              Nova árvore
+            </h1>
+          ) : (
+            <h2 className="rm-display text-[24px] font-bold leading-tight">
+              Editar objetivo
+            </h2>
+          )}
           <p className="mt-1 text-[14px] text-[var(--rm-muted)]">
-            Escolha a empresa e defina o outcome. Empresas se gerem em
-            Configurações.
+            {mode === "create"
+              ? "Escolha a empresa e defina o outcome. Empresas se gerem em Configurações."
+              : "A linha do ano salva sozinha; o que mudar daqui para baixo só vale ao clicar em Salvar."}
           </p>
         </div>
 
@@ -596,6 +628,54 @@ export function ObjectiveEditorModal({
         </div>
       </div>
     </RootmapOverlay>
+  );
+}
+
+function ObjectiveHeader({
+  objective,
+  onNavigate,
+}: {
+  objective: TreeObjective;
+  onNavigate: () => void;
+}) {
+  const problems = objective.opportunities.filter((o) => !isArchived(o));
+  const solutions = problems.flatMap((o) => o.solutions).filter((s) => !isArchived(s));
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  return (
+    <header className="flex flex-wrap items-start gap-6">
+      <div className="min-w-[260px] flex-1">
+        <span
+          className="rounded-md px-2 py-1 text-[11px] font-extrabold tracking-wide text-white"
+          style={{ background: objective.color }}
+        >
+          OBJETIVO · {objective.tag}
+        </span>
+        <h1 className="rm-display mt-3 text-[34px] font-extrabold leading-[1.08]">
+          {objective.title}
+        </h1>
+        {objective.description && (
+          <p className="mt-2 max-w-[80ch] text-[15px] text-[#4a443b]">
+            {objective.description}
+          </p>
+        )}
+      </div>
+      <div className="flex flex-col gap-1 rounded-xl border-2 border-[var(--rm-ink)] px-3.5 py-3 text-[13px] font-semibold">
+        <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--rm-muted)]">
+          Na árvore
+        </span>
+        <span>
+          {plural(problems.length, "problema", "problemas")} ·{" "}
+          {plural(solutions.length, "solução", "soluções")}
+        </span>
+        <Link
+          href={`/arvores?obj=${objective.id}`}
+          onClick={onNavigate}
+          className="font-bold hover:underline"
+        >
+          Abrir a árvore →
+        </Link>
+      </div>
+    </header>
   );
 }
 

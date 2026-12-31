@@ -34,7 +34,7 @@ export default function ObjetivosPage() {
             Objetivos
           </h1>
           <p className="mt-2 text-[16px] text-[var(--rm-muted)]">
-            Um objetivo por empresa. Ordem = prioridade. Clique para editar.
+            Um objetivo por empresa. Ordem = prioridade. Clique para ver a linha do ano.
           </p>
         </div>
         <button
@@ -70,7 +70,7 @@ export default function ObjetivosPage() {
                     #{i + 1}
                   </span>
                   <span className="ml-auto text-[12px] font-bold text-[var(--rm-muted)]">
-                    Editar →
+                    Abrir →
                   </span>
                 </div>
                 <h2 className="rm-display text-[24px] font-extrabold leading-tight">

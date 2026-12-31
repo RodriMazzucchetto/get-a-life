@@ -26,6 +26,8 @@ export type RmObjective = {
   title: string;
   description: string | null;
   metric: string | null;
+  /** Métrica do Scorecard que mede a Linha do ano. */
+  plan_metric_id?: string | null;
   color: string;
   soft_color: string;
   archived_at?: string | null;
