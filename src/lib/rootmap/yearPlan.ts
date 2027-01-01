@@ -14,6 +14,10 @@ export type RmQuarter = {
   year: number;
   n: number;
   target: number | null;
+  /** Tema do quarter, ex.: "Arrumar a casa". */
+  theme: string | null;
+  /** Critério de fecho: "Fecha quando …". */
+  done_when: string | null;
   status: QuarterStatus;
   review_learned: string | null;
   review_changed: string | null;
@@ -139,8 +143,11 @@ export async function setPlanMetric(objectiveId: string, metricId: string | null
   if (error) throw error;
 }
 
-export async function setQuarterTarget(id: string, target: number | null) {
-  const { error } = await sb().from("rm_quarters").update({ target }).eq("id", id);
+export async function updateQuarter(
+  id: string,
+  patch: Partial<Pick<RmQuarter, "target" | "theme" | "done_when">>
+) {
+  const { error } = await sb().from("rm_quarters").update(patch).eq("id", id);
   if (error) throw error;
 }
 

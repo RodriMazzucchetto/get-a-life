@@ -12,8 +12,8 @@ import {
   fetchQuarterActuals,
   loadYearPlan,
   setPlanMetric,
-  setQuarterTarget,
   updateMilestone,
+  updateQuarter,
   type RmMilestone,
   type YearPlan as Plan,
 } from "@/lib/rootmap/yearPlan";
@@ -28,6 +28,7 @@ import {
 } from "@/lib/rootmap/yearPlanHelpers";
 
 type Quarter = Plan["quarters"][number];
+type QuarterPatch = Partial<Pick<Quarter, "target" | "theme" | "done_when">>;
 
 const STATUS: Record<MilestoneStatus, { glyph: string; label: string }> = {
   aberto: { glyph: "", label: "Em aberto" },
@@ -131,9 +132,9 @@ export function YearPlan({
     });
   }
 
-  function changeTarget(q: Quarter, target: number | null) {
-    patchQuarter(q.id, (cur) => ({ ...cur, target }));
-    void persist(() => setQuarterTarget(q.id, target));
+  function changeQuarter(q: Quarter, patch: QuarterPatch) {
+    patchQuarter(q.id, (cur) => ({ ...cur, ...patch }));
+    void persist(() => updateQuarter(q.id, patch));
   }
 
   function changeMetric(id: string | null) {
@@ -219,7 +220,7 @@ export function YearPlan({
               actual={metricId ? (actuals?.[q.n - 1] ?? null) : null}
               objective={objective}
               reviewing={reviewing}
-              onTarget={(t) => changeTarget(q, t)}
+              onChange={(patch) => changeQuarter(q, patch)}
               onPatch={patchMilestone}
               onAdd={(t) => addMilestone(q, t)}
               onReview={() => setReviewing(true)}
@@ -281,7 +282,7 @@ function QuarterColumn({
   actual,
   objective,
   reviewing,
-  onTarget,
+  onChange,
   onPatch,
   onAdd,
   onReview,
@@ -291,7 +292,7 @@ function QuarterColumn({
   actual: number | null;
   objective: TreeObjective;
   reviewing: boolean;
-  onTarget: (target: number | null) => void;
+  onChange: (patch: QuarterPatch) => void;
   onPatch: (
     m: RmMilestone,
     patch: Partial<Pick<RmMilestone, "title" | "status" | "solution_id">>
@@ -317,6 +318,16 @@ function QuarterColumn({
           {QUARTER_STATUS[q.status]}
         </span>
       </div>
+      {locked ? (
+        q.theme && <div className={styles.theme}>{q.theme}</div>
+      ) : (
+        <InlineEditable
+          className={styles.theme}
+          value={q.theme ?? ""}
+          placeholder="Tema do quarter"
+          onCommit={(t) => onChange({ theme: t || null })}
+        />
+      )}
 
       <div className={styles.pace}>
         <div className={styles.paceLabel}>
@@ -326,7 +337,7 @@ function QuarterColumn({
             {locked ? (
               q.target === null ? "—" : fmt(q.target)
             ) : (
-              <TargetInput key={q.target} n={q.n} value={q.target} onCommit={onTarget} />
+              <TargetInput key={q.target} n={q.n} value={q.target} onCommit={(target) => onChange({ target })} />
             )}
           </span>
         </div>
@@ -400,6 +411,21 @@ function QuarterColumn({
             onAdd(title);
           }}
         />
+      )}
+
+      {(!locked || q.done_when) && (
+        <div className={styles.doneWhen}>
+          <div className={styles.eyebrow}>Fecha quando</div>
+          {locked ? (
+            <div>{q.done_when}</div>
+          ) : (
+            <InlineEditable
+              value={q.done_when ?? ""}
+              placeholder="O que fecha este quarter"
+              onCommit={(t) => onChange({ done_when: t || null })}
+            />
+          )}
+        </div>
       )}
 
       {locked && (
@@ -573,6 +599,11 @@ function ReviewPanel({
         Para cada marco que não foi atingido, decida: levar para {q.n < 4 ? "o próximo quarter" : next}{" "}
         ou descartar. O plano original fica riscado, para você ver em dezembro quanto a rota mudou.
       </p>
+      {q.done_when && (
+        <p className={styles.reviewText}>
+          <strong>Fecha quando:</strong> {q.done_when}
+        </p>
+      )}
       <div>
         {live.map((m) => (
           <div key={m.id} className={styles.row}>
