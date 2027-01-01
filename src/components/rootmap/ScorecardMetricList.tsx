@@ -3,7 +3,7 @@
 import type { ScorecardLatest } from "@/hooks/useScorecardMetrics";
 import type { RmScorecardMetric } from "@/lib/rootmap/scorecard";
 import {
-  formatNumber,
+  formatValue,
   fromDateKey,
   missesTarget,
   targetLabel,
@@ -49,7 +49,7 @@ export function ScorecardMetricList({
               title={last ? `Último valor: semana ${weekLabel(fromDateKey(last.week_start)).code}` : "Sem valores ainda"}
             >
               {last
-                ? `${formatNumber(last.value)} · ${weekLabel(fromDateKey(last.week_start)).code}`
+                ? `${formatValue(m.unit, last.value)} · ${weekLabel(fromDateKey(last.week_start)).code}`
                 : "—"}
             </span>
           </li>

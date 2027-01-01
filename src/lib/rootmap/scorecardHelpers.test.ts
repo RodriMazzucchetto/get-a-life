@@ -2,6 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   formatNumber,
+  formatValue,
   hitsTarget,
   isoWeek,
   latestByMetric,
@@ -40,6 +41,12 @@ describe('scorecard — números e meta', () => {
     assert.equal(parseNumber(''), null)
     assert.equal(parseNumber('abc'), null)
     assert.equal(parseNumber(0), 0)
+    assert.equal(parseNumber('82,5%'), 82.5)
+    assert.equal(parseNumber('$ 9.600'), 9600)
+    assert.equal(parseNumber('R$ 1.250.000,50'), 1250000.5)
+    assert.equal(parseNumber('-$ 300'), -300)
+    assert.equal(parseNumber('6.5'), 6.5)
+    assert.equal(parseNumber(1.234), 1.234)
   })
 
   it('formatNumber usa vírgula', () => {
@@ -64,11 +71,18 @@ describe('scorecard — meta', () => {
     assert.equal(missesTarget({ direction: 'eq', target: 3 }, 4), true)
     assert.equal(missesTarget({ direction: 'up', target: null }, 0), false)
   })
-  it('texto: só sinal e número', () => {
-    assert.equal(targetLabel({ direction: 'up', target: 9600 }), '≥ 9.600')
-    assert.equal(targetLabel({ direction: 'down', target: 2.5 }), '≤ 2,5')
-    assert.equal(targetLabel({ direction: 'eq', target: 7 }), '= 7')
-    assert.equal(targetLabel({ direction: 'up', target: null }), '—')
+  it('valor mostra o tipo', () => {
+    assert.equal(formatValue('number', 1200), '1.200')
+    assert.equal(formatValue('percent', 82.5), '82,5%')
+    assert.equal(formatValue('money', 9600), '$ 9.600')
+    assert.equal(formatValue('money', -300), '-$ 300')
+    assert.equal(formatValue('money', null), '')
+  })
+  it('texto: sinal e número com o tipo', () => {
+    assert.equal(targetLabel({ direction: 'up', target: 9600, unit: 'money' }), '≥ $ 9.600')
+    assert.equal(targetLabel({ direction: 'down', target: 2.5, unit: 'percent' }), '≤ 2,5%')
+    assert.equal(targetLabel({ direction: 'eq', target: 7, unit: 'number' }), '= 7')
+    assert.equal(targetLabel({ direction: 'up', target: null, unit: 'money' }), '—')
   })
 })
 

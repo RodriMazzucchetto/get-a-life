@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { InlineEditable } from "./InlineEditable";
 import styles from "./yearPlan.module.css";
 import type { RmScorecardMetric } from "@/lib/rootmap/scorecard";
-import { parseNumber } from "@/lib/rootmap/scorecardHelpers";
+import { formatValue, parseNumber, type ScorecardUnit } from "@/lib/rootmap/scorecardHelpers";
 import type { TreeObjective } from "@/lib/rootmap/types";
 import {
   closeQuarterReview,
@@ -153,6 +153,7 @@ export function YearPlan({
 
   const current = plan.quarters.find((q) => q.status === "agora");
   const targets = plan.quarters.flatMap((q) => (q.target === null ? [] : [q.target]));
+  const unit = metrics.find((m) => m.id === metricId)?.unit ?? "number";
   const knownMetric = metrics.some((m) => m.id === metricId);
 
   return (
@@ -194,7 +195,7 @@ export function YearPlan({
           {metricId
             ? "O real de cada quarter é a soma das semanas no Scorecard."
             : "Escolha para o real de cada quarter vir do Scorecard."}
-          {targets.length > 0 && ` Meta do ano: ${fmt(targets.reduce((a, b) => a + b, 0))}.`}
+          {targets.length > 0 && ` Meta do ano: ${formatValue(unit, targets.reduce((a, b) => a + b, 0))}.`}
         </span>
       </div>
 
@@ -218,6 +219,7 @@ export function YearPlan({
               quarter={q}
               quarters={plan.quarters}
               actual={metricId ? (actuals?.[q.n - 1] ?? null) : null}
+              unit={unit}
               objective={objective}
               reviewing={reviewing}
               onChange={(patch) => changeQuarter(q, patch)}
@@ -280,6 +282,7 @@ function QuarterColumn({
   quarter: q,
   quarters,
   actual,
+  unit,
   objective,
   reviewing,
   onChange,
@@ -290,6 +293,7 @@ function QuarterColumn({
   quarter: Quarter;
   quarters: Quarter[];
   actual: number | null;
+  unit: ScorecardUnit;
   objective: TreeObjective;
   reviewing: boolean;
   onChange: (patch: QuarterPatch) => void;
@@ -333,9 +337,9 @@ function QuarterColumn({
         <div className={styles.paceLabel}>
           <span>Meta do quarter</span>
           <span className={styles.paceValue}>
-            {actual === null ? "—" : fmt(actual)} de{" "}
+            {actual === null ? "—" : formatValue(unit, actual)} de{" "}
             {locked ? (
-              q.target === null ? "—" : fmt(q.target)
+              q.target === null ? "—" : formatValue(unit, q.target)
             ) : (
               <TargetInput key={q.target} n={q.n} value={q.target} onCommit={(target) => onChange({ target })} />
             )}

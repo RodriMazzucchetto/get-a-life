@@ -5,7 +5,24 @@ export type ScorecardDirection = 'up' | 'down' | 'eq'
 
 export const DIRECTION_SIGN: Record<ScorecardDirection, string> = { up: '≥', down: '≤', eq: '=' }
 
+export type ScorecardUnit = 'number' | 'percent' | 'money'
+
+export const UNITS: { k: ScorecardUnit; sign: string; label: string }[] = [
+  { k: 'number', sign: '123', label: 'Número' },
+  { k: 'percent', sign: '%', label: 'Porcentagem' },
+  { k: 'money', sign: '$', label: 'Dinheiro' },
+]
+
 type TargetSpec = { direction: ScorecardDirection; target: number | null }
+
+/** Valor para leitura, com o tipo: 1.200 · 82,5% · $ 9.600. */
+export function formatValue(unit: ScorecardUnit, n: number | null | undefined): string {
+  if (n === null || n === undefined) return ''
+  const text = Math.abs(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+  const minus = n < 0 ? '-' : ''
+  if (unit === 'percent') return `${minus}${text}%`
+  return unit === 'money' ? `${minus}$ ${text}` : `${minus}${text}`
+}
 
 export const MONTHS_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
@@ -48,12 +65,15 @@ export function recentWeeks(now: Date, count = 8): Date[] {
   return out
 }
 
-/** Interpreta texto digitado ('6,5', ' 12 ') como número; vazio/inválido → null. */
+/** Interpreta texto digitado ('6,5', '82%', '$ 9.600') como número; vazio/inválido → null. */
 export function parseNumber(v: unknown): number | null {
   if (v === undefined || v === null) return null
-  const s = String(v).trim()
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  let s = String(v).replace(/\s/g, '').replace(/^(-?)(?:R|US)?\$/i, '$1').replace(/%$/, '')
   if (s === '') return null
-  const n = Number(s.replace(/\s/g, '').replace(',', '.'))
+  // pt-BR: em 9.600 o ponto separa milhar.
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '')
+  const n = Number(s.replace(',', '.'))
   return Number.isFinite(n) ? n : null
 }
 
@@ -73,9 +93,9 @@ export function missesTarget(m: TargetSpec, value: number): boolean {
   return m.target !== null && !hitsTarget(m.direction, m.target, value)
 }
 
-export function targetLabel(m: TargetSpec): string {
+export function targetLabel(m: TargetSpec & { unit: ScorecardUnit }): string {
   if (m.target === null) return '—'
-  return `${DIRECTION_SIGN[m.direction]} ${m.target.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}`
+  return `${DIRECTION_SIGN[m.direction]} ${formatValue(m.unit, m.target)}`
 }
 
 export function weekLabel(d: Date): { code: string; date: string } {

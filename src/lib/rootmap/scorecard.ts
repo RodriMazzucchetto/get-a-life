@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase";
-import type { ScorecardDirection } from "@/lib/rootmap/scorecardHelpers";
+import type { ScorecardDirection, ScorecardUnit } from "@/lib/rootmap/scorecardHelpers";
 
 export type RmScorecardMetric = {
   id: string;
@@ -8,6 +8,7 @@ export type RmScorecardMetric = {
   name: string;
   /** null: métrica sem meta. */
   target: number | null;
+  unit: ScorecardUnit;
   is_north_star: boolean;
   direction: ScorecardDirection;
   pos: number;
@@ -28,6 +29,7 @@ export type ScorecardMetricInput = {
   company_id: string | null;
   target: number | null;
   direction: ScorecardDirection;
+  unit?: ScorecardUnit;
   is_north_star?: boolean;
 };
 
@@ -88,6 +90,7 @@ export async function createScorecardMetric(input: ScorecardMetricInput) {
       name: input.name.trim(),
       target: input.target,
       direction: input.direction,
+      unit: input.unit ?? "number",
       is_north_star: input.is_north_star ?? false,
       pos: Date.now(),
     })

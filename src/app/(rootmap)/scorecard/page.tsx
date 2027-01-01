@@ -17,6 +17,7 @@ import {
 import {
   DIRECTION_SIGN,
   formatNumber,
+  formatValue,
   missesTarget,
   parseNumber,
   recentWeeks,
@@ -24,6 +25,8 @@ import {
   toDateKey,
   weekLabel,
   type ScorecardDirection,
+  type ScorecardUnit,
+  UNITS,
 } from "@/lib/rootmap/scorecardHelpers";
 import s from "./scorecard.module.css";
 
@@ -241,8 +244,8 @@ export default function ScorecardPage() {
 
   // Largura mínima fixa (não pelo conteúdo): nome comprido quebra linha e as semanas seguem alinhadas.
   const gridStyle: React.CSSProperties = {
-    gridTemplateColumns: `minmax(260px, 1fr) 90px 90px repeat(${weeks.length}, 96px) 108px`,
-    minWidth: 260 + 90 + 90 + weeks.length * 96 + 108,
+    gridTemplateColumns: `minmax(240px, 1fr) 90px 110px repeat(${weeks.length}, 102px) 108px`,
+    minWidth: 240 + 90 + 110 + weeks.length * 102 + 108,
   };
   const tabs: Chip[] = [
     { id: "all", tag: "Todos", color: INK },
@@ -303,12 +306,19 @@ export default function ScorecardPage() {
                 return (
                   <div key={wk} className={s.cell}>
                     <input
-                      value={draft ?? formatNumber(saved)}
+                      value={draft ?? formatValue(m.unit, saved)}
                       inputMode="decimal"
                       placeholder="·"
                       disabled={archived}
                       aria-label={`${m.name}, semana ${weekLabel(weeks[i]).code}`}
-                      style={cellStyle(m, n, i === 0)}
+                      style={{
+                        ...cellStyle(m, n, i === 0),
+                        fontSize: formatValue(m.unit, saved).length > 9 ? 12 : undefined,
+                      }}
+                      onFocus={() =>
+                        // Ao editar, mostra só o número; o % ou $ volta ao sair.
+                        setDrafts((prev) => ({ ...prev, [key]: formatNumber(saved) }))
+                      }
                       onChange={(e) => setDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
                       onBlur={() => commitCell(m.id, wk)}
                       onKeyDown={(e) => {
@@ -642,6 +652,7 @@ function MetricDialog({
   const [company, setCompany] = useState<string | null>(
     metric ? (metric.is_north_star ? NORTH.id : metric.company_id) : defaultCompany
   );
+  const [unit, setUnit] = useState<ScorecardUnit>(metric?.unit ?? "number");
   const [busy, setBusy] = useState(false);
   const parsed = parseNumber(target);
   const valid = name.trim() !== "" && (target.trim() === "" || parsed !== null);
@@ -649,7 +660,7 @@ function MetricDialog({
   async function submit() {
     if (!valid || busy) return;
     setBusy(true);
-    await onSave({ name: name.trim(), target: parsed, direction: dir, ...placement(company) });
+    await onSave({ name: name.trim(), target: parsed, unit, direction: dir, ...placement(company) });
     setBusy(false);
   }
 
@@ -668,6 +679,22 @@ function MetricDialog({
       <div className={s.field}>
         <span className={s.eyebrow}>Projeto</span>
         <CompanyPicker chips={chips} value={company} onChange={setCompany} />
+      </div>
+      <div className={s.field}>
+        <span className={s.eyebrow}>Tipo</span>
+        <span className={s.seg} style={{ alignSelf: "flex-start" }}>
+          {UNITS.map((x) => (
+            <button
+              key={x.k}
+              type="button"
+              className={unit === x.k ? s.on : ""}
+              aria-pressed={unit === x.k}
+              onClick={() => setUnit(x.k)}
+            >
+              {x.k === "number" ? x.label : `${x.sign} ${x.label}`}
+            </button>
+          ))}
+        </span>
       </div>
       <div className={s.field}>
         <span className={s.eyebrow}>Meta (vazio = sem meta)</span>

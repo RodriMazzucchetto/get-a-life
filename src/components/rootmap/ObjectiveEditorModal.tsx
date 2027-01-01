@@ -23,7 +23,12 @@ import { RootmapOverlay } from "./RootmapOverlay";
 import { ScorecardMetricList } from "./ScorecardMetricList";
 import { YearPlan } from "./YearPlan";
 import { useScorecardMetrics } from "@/hooks/useScorecardMetrics";
-import { parseNumber, type ScorecardDirection } from "@/lib/rootmap/scorecardHelpers";
+import {
+  UNITS,
+  parseNumber,
+  type ScorecardDirection,
+  type ScorecardUnit,
+} from "@/lib/rootmap/scorecardHelpers";
 import {
   createObjective,
   createOpportunity,
@@ -83,6 +88,7 @@ export function ObjectiveEditorModal({
   const [newMetricName, setNewMetricName] = useState("");
   const [newMetricTarget, setNewMetricTarget] = useState("");
   const [newMetricDir, setNewMetricDir] = useState<ScorecardDirection>("up");
+  const [newMetricUnit, setNewMetricUnit] = useState<ScorecardUnit>("number");
   const [metricBusy, setMetricBusy] = useState(false);
 
   const selectable = useMemo(() => {
@@ -177,6 +183,7 @@ export function ObjectiveEditorModal({
         name: newMetricName.trim(),
         target: newMetricTargetNum,
         direction: newMetricDir,
+        unit: newMetricUnit,
         company_id: companyId,
       });
       setNewMetricName("");
@@ -493,6 +500,19 @@ export function ObjectiveEditorModal({
                 </button>
               ))}
             </span>
+            <select
+              value={newMetricUnit}
+              onChange={(e) => setNewMetricUnit(e.target.value as ScorecardUnit)}
+              disabled={!companyId}
+              aria-label="Tipo da métrica"
+              className="rounded-[9px] border-2 border-[var(--rm-ink)] bg-[var(--rm-card)] px-2 py-2 text-[12px] font-bold disabled:opacity-50"
+            >
+              {UNITS.map((x) => (
+                <option key={x.k} value={x.k}>
+                  {x.k === "number" ? x.label : `${x.sign} ${x.label}`}
+                </option>
+              ))}
+            </select>
             <input
               value={newMetricTarget}
               onChange={(e) => setNewMetricTarget(e.target.value)}
