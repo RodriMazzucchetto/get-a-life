@@ -427,25 +427,13 @@ export default function ScorecardPage() {
       )}
       {renderTable(list, false)}
 
-      <div className={s.footer}>
-        <div className={s.legend}>
-          <strong>Legenda</strong>
-          <span>
-            <span className={s.sw} style={{ background: "var(--miss-bg)" }} />
-            fora da meta
-          </span>
-          <span>
-            <span className={s.sw} style={{ border: `2px solid ${INK}`, background: "#fff" }} />
-            semana atual
-          </span>
-          <span>≥ maior ou igual · ≤ menor ou igual · = igual</span>
-        </div>
-        {archivedCount > 0 && (
+      {archivedCount > 0 && (
+        <div>
           <button type="button" className={s.linkBtn} onClick={() => setShowArchived((v) => !v)}>
             {showArchived ? "Ocultar arquivadas" : `Mostrar arquivadas (${archivedCount})`}
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {dialog?.kind === "create" && (
         <MetricDialog
