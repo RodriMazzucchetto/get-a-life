@@ -15,16 +15,15 @@ import {
   type ScorecardMetricInput,
 } from "@/lib/rootmap/scorecard";
 import {
+  DIRECTION_SIGN,
   formatNumber,
-  modeHasTarget,
+  missesTarget,
   parseNumber,
   recentWeeks,
   targetLabel,
-  targetState,
   toDateKey,
   weekLabel,
   type ScorecardDirection,
-  type ScorecardTargetMode,
 } from "@/lib/rootmap/scorecardHelpers";
 import s from "./scorecard.module.css";
 
@@ -36,6 +35,7 @@ const NORTH: Chip = { id: "north", tag: "★ NORTH STAR", color: INK };
 
 type Chip = { id: string; tag: string; color: string };
 type DialogState =
+  | { kind: "create" }
   | { kind: "edit"; metric: RmScorecardMetric }
   | { kind: "delete"; metric: RmScorecardMetric }
   | null;
@@ -81,12 +81,6 @@ export default function ScorecardPage() {
 
   const [filter, setFilter] = useState<string>("all");
   const [showArchived, setShowArchived] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newTarget, setNewTarget] = useState("");
-  const [newCompany, setNewCompany] = useState<string | null>(null);
-  const [newMode, setNewMode] = useState<ScorecardTargetMode>("meta");
-  const [newDir, setNewDir] = useState<ScorecardDirection>("up");
-  const [saving, setSaving] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
 
   const chips = useMemo(() => companies.map(chipOf), [companies]);
@@ -95,13 +89,6 @@ export default function ScorecardPage() {
     (m: RmScorecardMetric) => (m.company_id && chipById.get(m.company_id)) || NO_COMPANY,
     [chipById]
   );
-
-  // Projeto padrão do formulário: o filtrado, senão o primeiro.
-  useEffect(() => {
-    if (newCompany && (newCompany === NORTH.id || chipById.has(newCompany))) return;
-    if (filter !== "all" && chipById.has(filter)) setNewCompany(filter);
-    else setNewCompany(chips[0]?.id ?? null);
-  }, [chips, chipById, filter, newCompany]);
 
   useEffect(() => {
     let alive = true;
@@ -162,7 +149,7 @@ export default function ScorecardPage() {
       const v = values[cellKey(m.id, curKey)];
       if (v === undefined) return;
       filled++;
-      if (targetState(m, v) === "hit") hit++;
+      if (m.target !== null && !missesTarget(m, v)) hit++;
     });
     return `${filled} de ${counted.length} preenchidas · ${hit} na meta`;
   }, [activeList, northList, values, curKey]);
@@ -171,31 +158,16 @@ export default function ScorecardPage() {
 
   // ---- ações ----
 
-  const canAdd =
-    newName.trim() !== "" && (!modeHasTarget(newMode) || parseNumber(newTarget) !== null);
-
-  async function addMetric() {
-    const name = newName.trim();
-    const target = modeHasTarget(newMode) ? parseNumber(newTarget) : null;
-    if (!canAdd || saving) return;
-    setSaving(true);
+  async function addMetric(input: ScorecardMetricInput) {
     try {
-      const created = await createScorecardMetric({
-        name,
-        target,
-        direction: newDir,
-        target_mode: newMode,
-        ...placement(newCompany),
-      });
+      const created = await createScorecardMetric(input);
       setMetrics((prev) => [...prev, created]);
-      setNewName("");
-      setNewTarget("");
       if (!created.is_north_star && !matches(created, filter)) setFilter("all");
       setError(null);
+      return true;
     } catch (err) {
       setError(`Não foi possível criar a métrica: ${errorMessage(err)}`);
-    } finally {
-      setSaving(false);
+      return false;
     }
   }
 
@@ -263,12 +235,14 @@ export default function ScorecardPage() {
     }
   }
 
+  const closeDialog = useCallback(() => setDialog(null), []);
+
   // ---- render ----
 
   // Largura mínima fixa (não pelo conteúdo): nome comprido quebra linha e as semanas seguem alinhadas.
   const gridStyle: React.CSSProperties = {
-    gridTemplateColumns: `minmax(260px, 1fr) 90px 130px repeat(${weeks.length}, 96px) 108px`,
-    minWidth: 260 + 90 + 130 + weeks.length * 96 + 108,
+    gridTemplateColumns: `minmax(260px, 1fr) 90px 90px repeat(${weeks.length}, 96px) 108px`,
+    minWidth: 260 + 90 + 90 + weeks.length * 96 + 108,
   };
   const tabs: Chip[] = [
     { id: "all", tag: "Todos", color: INK },
@@ -320,7 +294,6 @@ export default function ScorecardPage() {
               </div>
               <div className={s.m}>
                 {targetLabel(m)}
-                {m.target_note && <small>{m.target_note}</small>}
               </div>
               {weekKeys.map((wk, i) => {
                 const key = cellKey(m.id, wk);
@@ -369,8 +342,8 @@ export default function ScorecardPage() {
             {loading
               ? "Carregando…"
               : filter === "all"
-                ? "Nenhuma métrica ainda. Adicione a primeira acima."
-                : "Nenhuma métrica neste projeto ainda. Adicione uma acima."}
+                ? "Nenhuma métrica ainda. Adicione a primeira no botão +."
+                : "Nenhuma métrica neste projeto ainda. Adicione uma no botão +."}
           </div>
         )}
       </div>
@@ -417,38 +390,16 @@ export default function ScorecardPage() {
             );
           })}
         </span>
-      </div>
-
-      <div className={s.add}>
-        <span className={s.plus}>+</span>
-        <input
-          className={s.name}
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && addMetric()}
-          aria-label="Nome da nova métrica"
-          placeholder="Nova métrica (ex.: pedidos fechados, tickets de suporte)"
-        />
-        <CompanyPicker chips={chips} value={newCompany} onChange={setNewCompany} />
-        <DirectionPicker value={newDir} onChange={setNewDir} />
-        <ModePicker value={newMode} onChange={setNewMode} />
-        <input
-          className={s.metaIn}
-          value={newTarget}
-          onChange={(e) => setNewTarget(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && addMetric()}
-          inputMode="decimal"
-          disabled={!modeHasTarget(newMode)}
-          aria-label="Valor da meta"
-          placeholder="Meta"
-        />
         <button
           type="button"
-          className={s.btn}
-          onClick={addMetric}
-          disabled={saving || !canAdd}
+          className={s.addBtn}
+          title="Nova métrica"
+          aria-label="Nova métrica"
+          onClick={() => setDialog({ kind: "create" })}
         >
-          Adicionar métrica
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+            <path d="M12 5v14M5 12h14" />
+          </svg>
         </button>
       </div>
 
@@ -470,22 +421,14 @@ export default function ScorecardPage() {
         <div className={s.legend}>
           <strong>Legenda</strong>
           <span>
-            <span className={s.sw} style={{ background: "var(--hit-bg)" }} />
-            bateu a meta
-          </span>
-          <span>
             <span className={s.sw} style={{ background: "var(--miss-bg)" }} />
-            abaixo da meta
+            fora da meta
           </span>
           <span>
             <span className={s.sw} style={{ border: `2px solid ${INK}`, background: "#fff" }} />
             semana atual
           </span>
-          <span>
-            <span className={s.sw} style={{ border: "2px solid #d6cdbf", background: "#fff" }} />
-            a caminho ou sem meta
-          </span>
-          <span>≥ maior é melhor · ≤ menor é melhor</span>
+          <span>≥ maior ou igual · ≤ menor ou igual · = igual</span>
         </div>
         {archivedCount > 0 && (
           <button type="button" className={s.linkBtn} onClick={() => setShowArchived((v) => !v)}>
@@ -494,11 +437,23 @@ export default function ScorecardPage() {
         )}
       </div>
 
+      {dialog?.kind === "create" && (
+        <MetricDialog
+          metric={null}
+          defaultCompany={filter !== "all" && chipById.has(filter) ? filter : (chips[0]?.id ?? null)}
+          chips={chips}
+          onClose={closeDialog}
+          onSave={async (input) => {
+            if (await addMetric(input)) setDialog(null);
+          }}
+        />
+      )}
       {dialog?.kind === "edit" && (
-        <EditDialog
+        <MetricDialog
+          defaultCompany={null}
           metric={dialog.metric}
           chips={chips}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
           onSave={async (patch) => {
             if (await saveMetric(dialog.metric.id, patch)) setDialog(null);
           }}
@@ -542,12 +497,11 @@ export default function ScorecardPage() {
 }
 
 function cellStyle(m: RmScorecardMetric, n: number | null, isCur: boolean): React.CSSProperties {
-  const state = n === null ? null : targetState(m, n);
-  const tone = state === "hit" ? "hit" : state === "miss" ? "miss" : null;
+  const miss = n !== null && missesTarget(m, n);
   return {
-    background: tone ? `var(--${tone}-bg)` : isCur || state ? "#fff" : "transparent",
-    color: tone ? `var(--${tone}-fg)` : INK,
-    borderColor: isCur ? INK : tone ? "transparent" : "#d6cdbf",
+    background: miss ? "var(--miss-bg)" : isCur || n !== null ? "#fff" : "transparent",
+    color: INK,
+    borderColor: isCur ? INK : miss ? "transparent" : "#d6cdbf",
     borderStyle: n === null && !isCur ? "dashed" : "solid",
   };
 }
@@ -611,36 +565,6 @@ function CompanyPicker({
   );
 }
 
-const MODES: { k: ScorecardTargetMode; l: string }[] = [
-  { k: "meta", l: "Meta da semana" },
-  { k: "rumo", l: "Rumo a" },
-  { k: "definir", l: "A definir" },
-  { k: "acompanhar", l: "Só acompanhar" },
-];
-
-function ModePicker({
-  value,
-  onChange,
-}: {
-  value: ScorecardTargetMode;
-  onChange: (m: ScorecardTargetMode) => void;
-}) {
-  return (
-    <select
-      className={s.mode}
-      value={value}
-      aria-label="Tipo de meta"
-      onChange={(e) => onChange(e.target.value as ScorecardTargetMode)}
-    >
-      {MODES.map((x) => (
-        <option key={x.k} value={x.k}>
-          {x.l}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 function DirectionPicker({
   value,
   onChange,
@@ -649,8 +573,9 @@ function DirectionPicker({
   onChange: (d: ScorecardDirection) => void;
 }) {
   const options: { k: ScorecardDirection; l: string }[] = [
-    { k: "up", l: "↑ maior é melhor" },
-    { k: "down", l: "↓ menor é melhor" },
+    { k: "up", l: "Maior ou igual" },
+    { k: "down", l: "Menor ou igual" },
+    { k: "eq", l: "Igual" },
   ];
   return (
     <span className={s.seg}>
@@ -659,9 +584,12 @@ function DirectionPicker({
           key={x.k}
           type="button"
           className={value === x.k ? s.on : ""}
+          title={x.l}
+          aria-label={x.l}
+          aria-pressed={value === x.k}
           onClick={() => onChange(x.k)}
         >
-          {x.l}
+          {DIRECTION_SIGN[x.k]}
         </button>
       ))}
     </span>
@@ -694,46 +622,39 @@ function Dialog({
   );
 }
 
-function EditDialog({
+/** Criar (metric = null) ou editar uma métrica. */
+function MetricDialog({
   metric,
+  defaultCompany,
   chips,
   onClose,
   onSave,
 }: {
-  metric: RmScorecardMetric;
+  metric: RmScorecardMetric | null;
+  defaultCompany: string | null;
   chips: Chip[];
   onClose: () => void;
-  onSave: (patch: ScorecardMetricInput) => Promise<void>;
+  onSave: (input: ScorecardMetricInput) => Promise<void>;
 }) {
-  const [name, setName] = useState(metric.name);
-  const [target, setTarget] = useState(formatNumber(metric.target));
-  const [dir, setDir] = useState<ScorecardDirection>(metric.direction);
-  const [mode, setMode] = useState<ScorecardTargetMode>(metric.target_mode);
-  const [note, setNote] = useState(metric.target_note ?? "");
+  const [name, setName] = useState(metric?.name ?? "");
+  const [target, setTarget] = useState(formatNumber(metric?.target));
+  const [dir, setDir] = useState<ScorecardDirection>(metric?.direction ?? "up");
   const [company, setCompany] = useState<string | null>(
-    metric.is_north_star ? NORTH.id : metric.company_id
+    metric ? (metric.is_north_star ? NORTH.id : metric.company_id) : defaultCompany
   );
   const [busy, setBusy] = useState(false);
-  const numeric = modeHasTarget(mode);
-  const parsed = numeric ? parseNumber(target) : null;
-  const valid = name.trim() !== "" && (!numeric || parsed !== null);
+  const parsed = parseNumber(target);
+  const valid = name.trim() !== "" && (target.trim() === "" || parsed !== null);
 
   async function submit() {
     if (!valid || busy) return;
     setBusy(true);
-    await onSave({
-      name: name.trim(),
-      target: parsed,
-      target_mode: mode,
-      target_note: note.trim() || null,
-      direction: dir,
-      ...placement(company),
-    });
+    await onSave({ name: name.trim(), target: parsed, direction: dir, ...placement(company) });
     setBusy(false);
   }
 
   return (
-    <Dialog title="Editar métrica" onClose={onClose}>
+    <Dialog title={metric ? "Editar métrica" : "Nova métrica"} onClose={onClose}>
       <label className={s.field}>
         <span className={s.eyebrow}>Nome</span>
         <input
@@ -749,43 +670,26 @@ function EditDialog({
         <CompanyPicker chips={chips} value={company} onChange={setCompany} />
       </div>
       <div className={s.field}>
-        <span className={s.eyebrow}>Direção</span>
-        <DirectionPicker value={dir} onChange={setDir} />
-      </div>
-      <div className={s.row} style={{ gap: 14, alignItems: "flex-end" }}>
-        <div className={s.field}>
-          <span className={s.eyebrow}>Tipo de meta</span>
-          <ModePicker value={mode} onChange={setMode} />
-        </div>
-        <label className={s.field}>
-          <span className={s.eyebrow}>Valor</span>
+        <span className={s.eyebrow}>Meta (vazio = sem meta)</span>
+        <span className={s.row}>
+          <DirectionPicker value={dir} onChange={setDir} />
           <input
             className={s.metaIn}
-            value={numeric ? target : ""}
-            disabled={!numeric}
+            value={target}
             inputMode="decimal"
+            aria-label="Número da meta"
+            placeholder="—"
             onChange={(e) => setTarget(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
           />
-        </label>
-        <label className={s.field} style={{ flex: 1, minWidth: 140 }}>
-          <span className={s.eyebrow}>Observação</span>
-          <input
-            className={s.textIn}
-            style={{ width: "100%" }}
-            value={note}
-            placeholder="ex.: dólares"
-            onChange={(e) => setNote(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submit()}
-          />
-        </label>
+        </span>
       </div>
       <div className={s.dialogActions}>
         <button type="button" className={s.btnGhost} onClick={onClose}>
           Cancelar
         </button>
         <button type="button" className={s.btn} disabled={!valid || busy} onClick={submit}>
-          Salvar
+          {metric ? "Salvar" : "Adicionar"}
         </button>
       </div>
     </Dialog>
