@@ -5,7 +5,8 @@ import type { RmScorecardMetric } from "@/lib/rootmap/scorecard";
 import {
   formatNumber,
   fromDateKey,
-  hitsTarget,
+  targetLabel,
+  targetState,
   weekLabel,
 } from "@/lib/rootmap/scorecardHelpers";
 
@@ -29,22 +30,25 @@ export function ScorecardMetricList({
     <ul className="flex flex-col gap-1.5">
       {metrics.map((m) => {
         const last = latest.get(m.id);
-        const ok = last ? hitsTarget(m.direction, m.target, last.value) : null;
-        const tone = ok === null ? null : ok ? HIT : MISS;
+        const state = last ? targetState(m, last.value) : null;
+        const tone = state === "hit" ? HIT : state === "miss" ? MISS : null;
         return (
           <li key={m.id} className="flex items-center gap-2 text-[14px]">
             <span className="min-w-0 flex-1 truncate font-semibold" title={m.name}>
               {m.name}
             </span>
             <span className="shrink-0 text-[12px] font-bold text-[var(--rm-muted)]">
-              {m.direction === "up" ? "≥" : "≤"} {formatNumber(m.target)}
+              {targetLabel(m)}
             </span>
             <span
               className="shrink-0 rounded-md px-2 py-0.5 text-[12px] font-extrabold"
               style={
                 tone
                   ? { background: tone.bg, color: tone.fg }
-                  : { border: "1.5px dashed var(--rm-line)", color: "var(--rm-muted)" }
+                  : {
+                      border: `1.5px ${last ? "solid" : "dashed"} var(--rm-line)`,
+                      color: last ? "var(--rm-ink)" : "var(--rm-muted)",
+                    }
               }
               title={last ? `Último valor: semana ${weekLabel(fromDateKey(last.week_start)).code}` : "Sem valores ainda"}
             >

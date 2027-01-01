@@ -142,6 +142,18 @@
   text-align: right;
   color: var(--ink);
 }
+.metaIn:disabled {
+  opacity: 0.35;
+}
+.mode {
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 8px;
+}
 .btn {
   background: var(--ink);
   color: var(--paper);
@@ -183,9 +195,29 @@
   background: var(--paper);
   overflow-x: auto;
 }
+/* North star: mesma grade da tabela padrão, para as semanas alinharem. */
+.north {
+  background: oklch(0.96 0.05 90);
+  box-shadow: 5px 5px 0 var(--ink);
+}
+.north .thead {
+  background: oklch(0.86 0.13 88);
+}
+.north .thead .eyebrow {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+}
+.north .n {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+}
+.north .tr {
+  padding: 6px 0;
+}
 .grid {
   display: grid;
-  min-width: max-content;
 }
 .thead {
   border-bottom: 2px solid var(--ink);
@@ -273,6 +305,13 @@
   color: #4a443b;
   text-align: right;
   white-space: nowrap;
+}
+.m small {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: normal;
 }
 .cell {
   padding: 6px;

@@ -8,6 +8,8 @@ import {
   mondayOf,
   parseNumber,
   recentWeeks,
+  targetLabel,
+  targetState,
   toDateKey,
   weekLabel,
 } from './scorecardHelpers.ts'
@@ -50,6 +52,25 @@ describe('scorecard — números e meta', () => {
     assert.equal(hitsTarget('up', 15, 14), false)
     assert.equal(hitsTarget('down', 70, 70), true)
     assert.equal(hitsTarget('down', 70, 81), false)
+  })
+})
+
+describe('scorecard — tipos de meta', () => {
+  const m = { direction: 'up' as const, target: 100 }
+  it('rumo a fica neutra até chegar; meta semanal marca erro', () => {
+    assert.equal(targetState({ ...m, target_mode: 'rumo' }, 40), 'neutral')
+    assert.equal(targetState({ ...m, target_mode: 'rumo' }, 100), 'hit')
+    assert.equal(targetState({ ...m, target_mode: 'meta' }, 40), 'miss')
+  })
+  it('sem número é sempre neutra', () => {
+    assert.equal(targetState({ direction: 'up', target: null, target_mode: 'definir' }, 0), 'neutral')
+    assert.equal(targetState({ direction: 'down', target: null, target_mode: 'acompanhar' }, 9), 'neutral')
+  })
+  it('texto da meta', () => {
+    assert.equal(targetLabel({ direction: 'up', target: 9600, target_mode: 'meta' }), '≥ 9.600')
+    assert.equal(targetLabel({ ...m, target_mode: 'rumo' }), 'rumo a 100')
+    assert.equal(targetLabel({ direction: 'up', target: null, target_mode: 'definir' }), 'a definir')
+    assert.equal(targetLabel({ direction: 'up', target: null, target_mode: 'acompanhar' }), 'só acompanhar')
   })
 })
 

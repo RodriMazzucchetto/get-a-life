@@ -2,6 +2,19 @@
 
 export type ScorecardDirection = 'up' | 'down'
 
+/** meta: bate ou não na semana · rumo: acumula até chegar · definir/acompanhar: sem número. */
+export type ScorecardTargetMode = 'meta' | 'rumo' | 'definir' | 'acompanhar'
+
+type TargetSpec = {
+  direction: ScorecardDirection
+  target: number | null
+  target_mode: ScorecardTargetMode
+}
+
+export function modeHasTarget(mode: ScorecardTargetMode): boolean {
+  return mode === 'meta' || mode === 'rumo'
+}
+
 export const MONTHS_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
 function pad(n: number): string {
@@ -60,6 +73,20 @@ export function formatNumber(n: number | null | undefined): string {
 
 export function hitsTarget(direction: ScorecardDirection, target: number, value: number): boolean {
   return direction === 'up' ? value >= target : value <= target
+}
+
+/** Cor do valor: "rumo a" ainda em curso e métricas sem número ficam neutras. */
+export function targetState(m: TargetSpec, value: number): 'hit' | 'miss' | 'neutral' {
+  if (m.target === null || !modeHasTarget(m.target_mode)) return 'neutral'
+  if (hitsTarget(m.direction, m.target, value)) return 'hit'
+  return m.target_mode === 'rumo' ? 'neutral' : 'miss'
+}
+
+export function targetLabel(m: TargetSpec): string {
+  if (m.target_mode === 'acompanhar') return 'só acompanhar'
+  if (m.target_mode === 'definir' || m.target === null) return 'a definir'
+  const n = m.target.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+  return m.target_mode === 'rumo' ? `rumo a ${n}` : `${m.direction === 'up' ? '≥' : '≤'} ${n}`
 }
 
 export function weekLabel(d: Date): { code: string; date: string } {

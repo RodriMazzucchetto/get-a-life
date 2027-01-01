@@ -1,12 +1,16 @@
 import { createClient } from "@/lib/supabase";
-import type { ScorecardDirection } from "@/lib/rootmap/scorecardHelpers";
+import type { ScorecardDirection, ScorecardTargetMode } from "@/lib/rootmap/scorecardHelpers";
 
 export type RmScorecardMetric = {
   id: string;
   user_id: string;
   company_id: string | null;
   name: string;
-  target: number;
+  /** null quando a meta ainda será definida ou é só para acompanhar. */
+  target: number | null;
+  target_mode: ScorecardTargetMode;
+  target_note: string | null;
+  is_north_star: boolean;
   direction: ScorecardDirection;
   pos: number;
   archived_at: string | null;
@@ -24,8 +28,11 @@ export type RmScorecardEntry = {
 export type ScorecardMetricInput = {
   name: string;
   company_id: string | null;
-  target: number;
+  target: number | null;
   direction: ScorecardDirection;
+  target_mode?: ScorecardTargetMode;
+  target_note?: string | null;
+  is_north_star?: boolean;
 };
 
 function sb() {
@@ -36,7 +43,7 @@ function sb() {
 const toNum = (v: unknown) => (typeof v === "number" ? v : Number(v));
 
 function normalizeMetric(row: Record<string, unknown>): RmScorecardMetric {
-  return { ...(row as unknown as RmScorecardMetric), target: toNum(row.target) };
+  return { ...(row as unknown as RmScorecardMetric), target: row.target === null ? null : toNum(row.target) };
 }
 
 function normalizeEntry(row: Record<string, unknown>): RmScorecardEntry {
@@ -85,6 +92,9 @@ export async function createScorecardMetric(input: ScorecardMetricInput) {
       name: input.name.trim(),
       target: input.target,
       direction: input.direction,
+      target_mode: input.target_mode ?? "meta",
+      target_note: input.target_note ?? null,
+      is_north_star: input.is_north_star ?? false,
       pos: Date.now(),
     })
     .select("*")
