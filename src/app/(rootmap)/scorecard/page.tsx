@@ -85,6 +85,7 @@ export default function ScorecardPage() {
   const [filter, setFilter] = useState<string>("all");
   const [showArchived, setShowArchived] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
+  const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null);
 
   const chips = useMemo(() => companies.map(chipOf), [companies]);
   const chipById = useMemo(() => new Map(chips.map((c) => [c.id, c])), [chips]);
@@ -238,11 +239,27 @@ export default function ScorecardPage() {
     }
   }
 
+  /** Nome cortado com "…": mostra o texto completo logo abaixo dele. */
+  function showTip(button: HTMLElement, text: string) {
+    const label = button.firstElementChild;
+    if (!label || label.scrollWidth <= label.clientWidth) return;
+    const box = label.getBoundingClientRect();
+    setTip({ text, left: box.left, top: box.bottom + 6 });
+  }
+
+  // O balão tem posição fixa: se a página ou a tabela rolar, ele sairia do lugar.
+  useEffect(() => {
+    if (!tip) return;
+    const hide = () => setTip(null);
+    window.addEventListener("scroll", hide, true);
+    return () => window.removeEventListener("scroll", hide, true);
+  }, [tip]);
+
   const closeDialog = useCallback(() => setDialog(null), []);
 
   // ---- render ----
 
-  // Largura mínima fixa (não pelo conteúdo): nome comprido quebra linha e as semanas seguem alinhadas.
+  // Largura mínima fixa (não pelo conteúdo): nome comprido é cortado com "…" e as semanas seguem alinhadas.
   const gridStyle: React.CSSProperties = {
     gridTemplateColumns: `minmax(240px, 1fr) 90px 110px repeat(${weeks.length}, 102px) 108px`,
     minWidth: 240 + 90 + 110 + weeks.length * 102 + 108,
@@ -286,15 +303,23 @@ export default function ScorecardPage() {
               <button
                 type="button"
                 className={s.n}
-                onClick={() => setDialog({ kind: "edit", metric: m })}
-                title="Editar métrica"
+                onClick={() => {
+                  setTip(null);
+                  setDialog({ kind: "edit", metric: m });
+                }}
+                onMouseEnter={(e) => showTip(e.currentTarget, m.name)}
+                onMouseLeave={() => setTip(null)}
+                onFocus={(e) => showTip(e.currentTarget, m.name)}
+                onBlur={() => setTip(null)}
               >
-                {m.name}
+                <span className={s.nText}>{m.name}</span>
                 {archived && <span className={s.archivedBadge}>arquivada</span>}
               </button>
-              <div className={s.p}>
-                {!north && <span style={{ background: chip.color }}>{chip.tag}</span>}
-              </div>
+              {!north && (
+                <div className={s.p}>
+                  <span style={{ background: chip.color }}>{chip.tag}</span>
+                </div>
+              )}
               <div className={s.m}>
                 {targetLabel(m)}
               </div>
@@ -432,6 +457,12 @@ export default function ScorecardPage() {
           <button type="button" className={s.linkBtn} onClick={() => setShowArchived((v) => !v)}>
             {showArchived ? "Ocultar arquivadas" : `Mostrar arquivadas (${archivedCount})`}
           </button>
+        </div>
+      )}
+
+      {tip && (
+        <div className={s.tip} role="tooltip" style={{ left: tip.left, top: tip.top }}>
+          {tip.text}
         </div>
       )}
 
